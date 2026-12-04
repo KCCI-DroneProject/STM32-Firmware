@@ -23,7 +23,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-#include "KMain.h"
+#include "KApp.h"
 
 /* USER CODE END Includes */
 
@@ -107,7 +107,7 @@ int main(void)
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
-  KMain_Run();
+  KApp_Run();
 
   /* USER CODE END 3 */
 }
