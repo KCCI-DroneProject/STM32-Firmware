@@ -93,6 +93,11 @@ int main(void)
 
   /* Initialize all configured peripherals */
   /* USER CODE BEGIN 2 */
+  if (!KApp_Init())
+  {
+    KApp_DeInit();
+    Error_Handler();
+  }
 
   /* USER CODE END 2 */
 
@@ -107,8 +112,12 @@ int main(void)
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
-  KApp_Run();
+  // 스케줄러 시작에 실패했을 때만 도달한다.
+  KApp_DeInit();
+  Error_Handler();
+    /* USER CODE END WHILE */
 
+    /* USER CODE BEGIN 3 */
   /* USER CODE END 3 */
 }
 

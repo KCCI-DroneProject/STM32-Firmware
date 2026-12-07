@@ -30,6 +30,7 @@
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
+typedef StaticTask_t osStaticThreadDef_t;
 /* USER CODE BEGIN PTD */
 
 /* USER CODE END PTD */
@@ -48,11 +49,16 @@
 /* USER CODE BEGIN Variables */
 
 /* USER CODE END Variables */
-/* Definitions for defaultTask */
-osThreadId_t defaultTaskHandle;
-const osThreadAttr_t defaultTask_attributes = {
-  .name = "defaultTask",
-  .stack_size = 128 * 4,
+/* Definitions for AppTask */
+osThreadId_t AppTaskHandle;
+uint32_t appTaskBuffer[ 512 ];
+osStaticThreadDef_t appTaskControlBlock;
+const osThreadAttr_t AppTask_attributes = {
+  .name = "AppTask",
+  .cb_mem = &appTaskControlBlock,
+  .cb_size = sizeof(appTaskControlBlock),
+  .stack_mem = &appTaskBuffer[0],
+  .stack_size = sizeof(appTaskBuffer),
   .priority = (osPriority_t) osPriorityNormal,
 };
 
@@ -61,7 +67,7 @@ const osThreadAttr_t defaultTask_attributes = {
 
 /* USER CODE END FunctionPrototypes */
 
-void StartDefaultTask(void *argument);
+void KApp_Task(void *argument);
 
 void MX_FREERTOS_Init(void); /* (MISRA C 2004 rule 8.1) */
 
@@ -92,8 +98,8 @@ void MX_FREERTOS_Init(void) {
   /* USER CODE END RTOS_QUEUES */
 
   /* Create the thread(s) */
-  /* creation of defaultTask */
-  defaultTaskHandle = osThreadNew(StartDefaultTask, NULL, &defaultTask_attributes);
+  /* creation of AppTask */
+  AppTaskHandle = osThreadNew(KApp_Task, NULL, &AppTask_attributes);
 
   /* USER CODE BEGIN RTOS_THREADS */
   /* add threads, ... */
@@ -105,22 +111,22 @@ void MX_FREERTOS_Init(void) {
 
 }
 
-/* USER CODE BEGIN Header_StartDefaultTask */
+/* USER CODE BEGIN Header_KApp_Task */
 /**
-  * @brief  Function implementing the defaultTask thread.
+  * @brief  Function implementing the appTask thread.
   * @param  argument: Not used
   * @retval None
   */
-/* USER CODE END Header_StartDefaultTask */
-void StartDefaultTask(void *argument)
+/* USER CODE END Header_KApp_Task */
+__weak void KApp_Task(void *argument)
 {
-  /* USER CODE BEGIN StartDefaultTask */
+  /* USER CODE BEGIN KApp_Task */
   /* Infinite loop */
   for(;;)
   {
     osDelay(1);
   }
-  /* USER CODE END StartDefaultTask */
+  /* USER CODE END KApp_Task */
 }
 
 /* Private application code --------------------------------------------------*/
