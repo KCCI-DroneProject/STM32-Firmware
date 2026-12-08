@@ -1,5 +1,5 @@
 // 에이전트 PATH에 cmake(3.22 이상), ninja, arm-none-eabi-gcc가 있어야 한다.
-def run(String command)
+def runCommand(String command)
 {
     if (isUnix())
     {
@@ -30,15 +30,15 @@ pipeline {
 
         stage('Debug') {
             steps {
-                run 'cmake --preset Debug'
-                run 'cmake --build --preset Debug'
+                runCommand 'cmake --preset Debug'
+                runCommand 'cmake --build --preset Debug'
             }
         }
 
         stage('Release') {
             steps {
-                run 'cmake --preset Release'
-                run 'cmake --build --preset Release'
+                runCommand 'cmake --preset Release'
+                runCommand 'cmake --build --preset Release'
             }
         }
     }
