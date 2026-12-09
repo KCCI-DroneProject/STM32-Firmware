@@ -12,8 +12,10 @@ pipeline {
     stages {
         stage('Clean') {
             steps {
+                kdroneNotify 'STM32-Firmware', 'started'
                 // 이전 빌드의 CMake 캐시가 결과에 영향을 주지 않게 한다.
                 dir('build') { deleteDir() }
+                // Debug와 Release 출력을 모두 모아 경고를 기록한다. 여기서 한 번만 비운다.
                 writeFile file: 'build.log', text: ''
             }
         }
