@@ -69,6 +69,7 @@ const osThreadAttr_t AppTask_attributes = {
 
 void KApp_Task(void *argument);
 
+extern void MX_USB_DEVICE_Init(void);
 void MX_FREERTOS_Init(void); /* (MISRA C 2004 rule 8.1) */
 
 /**
@@ -113,13 +114,15 @@ void MX_FREERTOS_Init(void) {
 
 /* USER CODE BEGIN Header_KApp_Task */
 /**
-  * @brief  Function implementing the appTask thread.
+  * @brief  Function implementing the AppTask thread.
   * @param  argument: Not used
   * @retval None
   */
 /* USER CODE END Header_KApp_Task */
 __weak void KApp_Task(void *argument)
 {
+  /* init code for USB_DEVICE */
+  MX_USB_DEVICE_Init();
   /* USER CODE BEGIN KApp_Task */
   /* Infinite loop */
   for(;;)

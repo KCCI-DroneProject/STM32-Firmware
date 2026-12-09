@@ -57,6 +57,46 @@ void Error_Handler(void);
 /* USER CODE END EFP */
 
 /* Private defines -----------------------------------------------------------*/
+#define LED_G_Pin GPIO_PIN_2
+#define LED_G_GPIO_Port GPIOE
+#define LED_R_Pin GPIO_PIN_3
+#define LED_R_GPIO_Port GPIOE
+#define LED_B_Pin GPIO_PIN_4
+#define LED_B_GPIO_Port GPIOE
+#define BMI088AccelDrdy_Pin GPIO_PIN_14
+#define BMI088AccelDrdy_GPIO_Port GPIOC
+#define BMI088GyroDrdy_Pin GPIO_PIN_15
+#define BMI088GyroDrdy_GPIO_Port GPIOC
+#define BMI088_MISO_Pin GPIO_PIN_2
+#define BMI088_MISO_GPIO_Port GPIOC
+#define BMI088_MOSI_Pin GPIO_PIN_3
+#define BMI088_MOSI_GPIO_Port GPIOC
+#define AT7456EOSD_SCK_Pin GPIO_PIN_5
+#define AT7456EOSD_SCK_GPIO_Port GPIOA
+#define AT7456EOSD_MISO_Pin GPIO_PIN_6
+#define AT7456EOSD_MISO_GPIO_Port GPIOA
+#define AT7456EOSD_MOSI_Pin GPIO_PIN_7
+#define AT7456EOSD_MOSI_GPIO_Port GPIOA
+#define OSD_CS_Pin GPIO_PIN_12
+#define OSD_CS_GPIO_Port GPIOB
+#define Buzzer_Pin GPIO_PIN_15
+#define Buzzer_GPIO_Port GPIOD
+#define BMI270_CS_Pin GPIO_PIN_15
+#define BMI270_CS_GPIO_Port GPIOA
+#define BMI088_SCK_Pin GPIO_PIN_3
+#define BMI088_SCK_GPIO_Port GPIOD
+#define BMI088_AccelCS_Pin GPIO_PIN_4
+#define BMI088_AccelCS_GPIO_Port GPIOD
+#define BMI088_GyroCS_Pin GPIO_PIN_5
+#define BMI088_GyroCS_GPIO_Port GPIOD
+#define BMI270_MOSI_Pin GPIO_PIN_6
+#define BMI270_MOSI_GPIO_Port GPIOD
+#define BMI270_SCK_Pin GPIO_PIN_3
+#define BMI270_SCK_GPIO_Port GPIOB
+#define BMI270_MISO_Pin GPIO_PIN_4
+#define BMI270_MISO_GPIO_Port GPIOB
+#define BMI270_DRDY_Pin GPIO_PIN_7
+#define BMI270_DRDY_GPIO_Port GPIOB
 
 /* USER CODE BEGIN Private defines */
 
