@@ -1,0 +1,125 @@
+# 보류 중인 펌웨어 설정
+
+| 항목 | 상태 | 먼저 해야 하는 시점 |
+| --- | --- | --- |
+| [1. DTCM과 DMA 버퍼 배치 (링커 수정)](#1-dtcm과-dma-버퍼-배치-링커-수정) | 보류 | SD 카드나 DMA를 실제로 쓰기 전 |
+| [2. ESP32 연결 UART (수동 조종 입력)](#2-esp32-연결-uart-수동-조종-입력) | 보류 | ESP32 펌웨어와 통신 형식을 정할 때 |
+
+---
+
+## 1. DTCM과 DMA 버퍼 배치 (링커 수정)
+
+### 문제 요약
+- CubeMX가 생성한 `STM32H743xx_FLASH.ld`는 `.data`, `.bss`, 힙과 스택을 모두 **DTCMRAM**(`0x20000000`, 128KB)에 둔다.
+- STM32H743의 DMA1/DMA2, SDMMC IDMA, BDMA는 **DTCM에 접근할 수 없다**. DTCM은 CPU 전용 통로로만 연결된다.
+- 따라서 지금 구조에서는 전역 변수, 지역 변수, FreeRTOS 힙(`ucHeap`) 어디에 버퍼를 두어도 DMA로 주고받을 수 없다. 대개 명확한 오류 없이 데이터가 오지 않거나 버스 오류가 난다.
+
+### 메모리 구성 (STM32H743)
+| 영역 | 주소 | 크기 | 접근 가능한 마스터 |
+| --- | --- | --- | --- |
+| ITCMRAM | `0x00000000` | 64KB | CPU (명령어용) |
+| DTCMRAM | `0x20000000` | 128KB | CPU, MDMA |
+| RAM (AXI SRAM, D1) | `0x24000000` | 512KB | CPU, DMA1/2, MDMA, SDMMC1 IDMA |
+| RAM_D2 (SRAM1~3) | `0x30000000` | 288KB | CPU, DMA1/2 |
+| RAM_D3 (SRAM4) | `0x38000000` | 64KB | CPU, BDMA |
+
+### 영향을 받는 기능
+| 기능 | 영향 |
+| --- | --- |
+| SDMMC1 + FATFS | IDMA를 항상 쓴다. `FATFS`, `FIL` 객체와 파일 버퍼가 DTCM에 있으면 `f_mount()`, `f_write()`가 실패한다. **SD 카드를 쓰기 전에 반드시 해결해야 한다** |
+| UART / SPI / ADC DMA | DMA 버퍼가 DTCM에 있으면 동작하지 않는다. 현재는 DMA 없이 인터럽트(UART)와 Injected 폴링(ADC)으로 시작한다 |
+| USB OTG_FS | FS 코어는 DMA를 쓰지 않아 영향이 없다 |
+
+### 링커 파일을 직접 고치면 안 되는 이유
+CubeMX에서 Generate할 때마다 아래 파일이 다시 만들어진다. (2026-12-09 Generate 시각으로 확인)
+
+| 파일 | Generate 시 |
+| --- | --- |
+| `STM32H743xx_FLASH.ld` | 재생성된다 |
+| `cmake/gcc-arm-none-eabi.cmake` (`-T STM32H743xx_FLASH.ld` 지정) | 재생성된다 |
+| `cmake/stm32cubemx/CMakeLists.txt` | 재생성된다 |
+| 루트 `CMakeLists.txt` | 재생성되지 않는다 |
+
+### 수정 계획
+1. `STM32H743xx_FLASH.ld`를 복사해 별도 파일(예: `KDrone_FLASH.ld`)을 만든다.
+2. 새 파일에서 아래 섹션의 배치를 `>DTCMRAM`에서 `>RAM`으로 바꾼다. `.data`와 `.tdata`는 `>RAM AT> FLASH`로 바꾼다.
+   - `.data`, `.tdata`, `.tbss`, `.bss`
+   - `._user_heap_stack`의 힙 부분
+3. 메인 스택(`_estack`)은 DTCM 끝에 그대로 둔다. 인터럽트 핸들러가 쓰는 스택으로, CPU만 접근한다.
+4. 루트 `CMakeLists.txt`에서 toolchain 파일이 넣은 링커 경로만 바꾼다. `-T`를 하나 더 추가하면 MEMORY 영역이 중복되어 링크 오류가 나므로 경로를 치환한다.
+   ```cmake
+   # CubeMX가 재생성하는 링커 스크립트 대신, DMA 접근을 위해 .data/.bss를 AXI SRAM에 둔 스크립트를 쓴다
+   string(REPLACE "STM32H743xx_FLASH.ld" "KDrone_FLASH.ld" CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS}")
+   ```
+5. 제어 루프에서 매우 빠른 접근이 필요한 변수가 생기면 그때 `.dtcm` 섹션을 추가하고 `__attribute__((section(".dtcm")))`로 따로 둔다.
+
+### 수정 후 주의할 점
+- CubeMX의 Project Manager → Linker Settings에서 힙이나 스택 크기를 바꾸면 새 파일에는 반영되지 않는다. `KDrone_FLASH.ld`의 `_Min_Heap_Size`, `_Min_Stack_Size`를 직접 맞춘다. (현재 0x200 / 0x400)
+- FreeRTOS 힙(`configTOTAL_HEAP_SIZE` = 15360)은 `.bss`의 `ucHeap`이므로 수정 후 AXI SRAM으로 함께 옮겨진다. 태스크 스택도 DMA 접근이 가능해진다.
+- 지금은 DCache가 꺼져 있어 캐시 일관성 문제는 없다. DCache를 켜면 DMA 버퍼 영역을 MPU로 non-cacheable로 지정하거나 캐시 clean/invalidate를 해야 한다.
+
+### 수정 후 확인 항목
+- [ ] 빌드 후 `.map` 파일에서 `.data`, `.bss`, `ucHeap`의 주소가 `0x24xxxxxx`인지 확인한다.
+- [ ] `_estack`이 `0x20020000`(DTCM 끝)인지 확인한다.
+- [ ] 보드에서 기존 기능(로그, FreeRTOS 태스크)이 그대로 동작하는지 확인한다.
+- [ ] SD 카드에서 `f_mount()`, `f_open()`, `f_write()`가 성공하는지 확인한다.
+- [ ] CubeMX에서 Generate한 뒤에도 빌드에 `KDrone_FLASH.ld`가 쓰이는지 확인한다.
+
+---
+
+## 2. ESP32 연결 UART (수동 조종 입력)
+
+### 결정된 것
+- 조종기와 RC 수신기는 쓰지 않는다. 수동 조종 입력은 **ESP32와 UART로 직결**해서 받는다.
+  ```
+  지상(Pi5 / Jetson UI) ──무선──> ESP32 ──UART──> STM32(FC)
+  ```
+- ESP32가 RC 수신기 자리를 대신하므로 CRSF, SBUS 같은 RC 전용 프로토콜을 따를 필요는 없다.
+
+### 정해야 할 것
+| 항목 | 선택지 | 메모 |
+| --- | --- | --- |
+| 사용할 UART | USART6 (PC6 TX / PC7 RX) 또는 USART2 (PA2 TX / PA3 RX) | ArduPilot hwdef 기본 용도는 USART6 = RC 입력, USART2 = MSP DisplayPort(디지털 VTX)다. 실물 보드에서 ESP32를 연결하기 편한 패드와 전원 핀 위치를 보고 정한다 |
+| 통신 형식 | MAVLink 또는 자체 프레임 | 지상 프로그램이 MAVLink를 쓰면 ESP32는 바이트를 그대로 전달만 하면 되고, FC는 `MANUAL_CONTROL`과 `HEARTBEAT`를 받는다. 자체 프레임이면 헤더, 타입, 길이, 데이터, CRC16 구조로 설계한다 |
+| 지상 → ESP32 무선 방식 | ESP-NOW, Wi-Fi UDP, Pi5 서버 경유 등 | 지연 시간에 따라 페일세이프 타임아웃 값이 달라진다 |
+| 페일세이프 타임아웃과 동작 | 예: 200ms 동안 유효 프레임이 없으면 착륙 또는 모터 정지 | 팀에서 결정한다 |
+
+### 형식과 무관하게 반드시 필요한 것
+- **CRC 검사**: 깨진 조종 값이 모터 출력으로 들어가지 않게 한다.
+- **FC 페일세이프**: 유효한 조종 프레임이 타임아웃 동안 없으면 페일세이프로 들어간다.
+- **ESP32 동작**: 지상과의 무선 링크가 끊기면 마지막 값을 반복해서 보내지 말고 **전송을 멈춘다**. 그래야 FC가 링크 끊김을 알 수 있다.
+- **조종 입력 우선 처리**: 텔레메트리와 같은 포트를 쓰더라도 조종 프레임 처리가 밀리지 않게 한다.
+
+### 권장 UART 설정 (CubeMX)
+현재 ioc에는 USART6가 Asynchronous 모드로만 켜져 있고 나머지는 기본값이다. USART2는 Overrun Disable과 RX Pull-up이 설정되어 있다.
+
+| 항목 | 값 |
+| --- | --- |
+| Mode | Asynchronous, Hardware Flow Control Disable |
+| Baud Rate | 115200 (조종 50~100Hz와 기본 텔레메트리에 충분) |
+| Word Length / Parity / Stop | 8 Bits / None / 1 |
+| Data Direction | Receive and Transmit |
+| Advanced: 모든 Inversion | Disable |
+| Advanced: Overrun | Disable (오버런 때 HAL이 수신을 멈추지 않게 한다) |
+| GPIO | RX Pull-up, TX No pull, Speed Low |
+| NVIC | global interrupt 켬, 우선순위 5 (FreeRTOS API 호출 가능 범위) |
+
+- 수신은 `HAL_UARTEx_ReceiveToIdle_IT()`로 받고, IDLE을 프레임 경계로 쓴다.
+- `HAL_UART_ErrorCallback()`에서 수신을 다시 시작한다.
+- 보레이트를 460800 이상으로 올리려면 DMA 수신으로 바꾸는 것이 좋다. 인터럽트 방식은 바이트마다 인터럽트가 걸린다. DMA를 쓰려면 [1. DTCM과 DMA 버퍼 배치](#1-dtcm과-dma-버퍼-배치-링커-수정)를 먼저 해결해야 한다.
+
+### 배선
+| ESP32 | STM32 보드 |
+| --- | --- |
+| TX | 사용할 UART의 RX |
+| RX | 사용할 UART의 TX |
+| GND | GND (공통 접지 필수) |
+
+- 둘 다 3.3V 로직이라 레벨 변환은 필요 없다.
+- ESP32 전원을 보드 패드에서 받으려면 패드 전압과 공급 가능 전류를 확인한다. ESP32는 Wi-Fi 송신 시 순간적으로 수백 mA를 쓴다.
+
+### 확인 항목
+- [ ] 사용할 UART와 통신 형식을 정하고 이 문서를 갱신한다.
+- [ ] CubeMX에서 위 권장 설정을 적용한다.
+- [ ] ESP32 → STM32 루프백 또는 실제 프레임 수신을 확인한다.
+- [ ] ESP32 전원을 끊거나 무선 링크를 끊었을 때 FC가 타임아웃 안에 페일세이프로 들어가는지 확인한다.
