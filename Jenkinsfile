@@ -1,4 +1,5 @@
 // 에이전트 PATH에 cmake(3.22 이상), ninja, arm-none-eabi-gcc, jq가 있어야 한다.
+// recordIssues는 Jenkins에 Warnings NG 플러그인(warnings-ng)이 있어야 한다.
 def runCommand(String command)
 {
     if (isUnix())
@@ -20,6 +21,7 @@ pipeline {
 
     options {
         disableConcurrentBuilds()
+        buildDiscarder(logRotator(numToKeepStr: '20'))
         timeout(time: 10, unit: 'MINUTES')
     }
 
@@ -35,6 +37,7 @@ pipeline {
                 dir('build') {
                     deleteDir()
                 }
+                // Debug와 Release 출력을 모두 모아 경고를 기록한다. 여기서 한 번만 비운다.
                 writeFile file: 'build.log', text: ''
             }
         }
@@ -56,6 +59,17 @@ pipeline {
 
     post {
         always {
+            // 컴파일러 경고를 파일별로 정리한다. CubeMX가 만든 HAL, 미들웨어 경고는 뺀다.
+            recordIssues tools: [gcc(pattern: 'build.log')],
+                         filters: [excludeFile('.*/Drivers/.*'), excludeFile('.*/Middlewares/.*')]
+        }
+
+        success {
+            archiveArtifacts artifacts: 'build/*/KCCI-Drone.elf, build/*/KCCI-Drone.map', fingerprint: true
+        }
+
+        // cleanup은 success보다 나중에 실행되므로 산출물 보관 실패까지 반영된 결과를 알린다.
+        cleanup {
             // currentBuild는 Groovy 값이라 환경 변수로 넘긴다.
             withEnv(["BUILD_STATUS=${currentBuild.currentResult}"]) {
                 withCredentials([string(credentialsId: 'slackbot-notify-token', variable: 'NOTIFY_TOKEN')]) {
@@ -76,13 +90,12 @@ pipeline {
                              -H "Authorization: Bearer $NOTIFY_TOKEN" \
                              -H "Content-Type: application/json" \
                              --data-binary @- || echo "Slack 알림 전송 실패 (빌드 결과에는 영향 없음)"
+
+                        # 다음 빌드가 체크아웃에서 실패했을 때 이번 오류를 다시 보내지 않게 지운다.
+                        rm -f build.log
                     '''
                 }
             }
-        }
-
-        success {
-            archiveArtifacts artifacts: 'build/*/KCCI-Drone.elf, build/*/KCCI-Drone.map', fingerprint: true
         }
     }
 }
