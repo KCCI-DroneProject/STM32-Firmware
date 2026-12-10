@@ -4,6 +4,7 @@
 | --- | --- | --- |
 | [1. DTCM과 DMA 버퍼 배치 (링커 수정)](#1-dtcm과-dma-버퍼-배치-링커-수정) | 보류 | SD 카드나 DMA를 실제로 쓰기 전 |
 | [2. ESP32 연결 UART (수동 조종 입력)](#2-esp32-연결-uart-수동-조종-입력) | 보류 | ESP32 펌웨어와 통신 형식을 정할 때 |
+| [3. USB 초기화 호출 (`MX_USB_DEVICE_Init`)](#3-usb-초기화-호출-mx_usb_device_init) | 보류 | USB(가상 COM 포트)를 처음 쓰기 전 |
 
 ---
 
@@ -39,6 +40,8 @@ CubeMX에서 Generate할 때마다 아래 파일이 다시 만들어진다. (202
 | `cmake/gcc-arm-none-eabi.cmake` (`-T STM32H743xx_FLASH.ld` 지정) | 재생성된다 |
 | `cmake/stm32cubemx/CMakeLists.txt` | 재생성된다 |
 | 루트 `CMakeLists.txt` | 재생성되지 않는다 |
+
+CubeMX에서도 섹션 배치를 바꿀 수 없다. Linker Settings는 힙과 스택 크기만 다룬다. ioc에 `MEMORYMAP` 구성요소(`CurAppReg`)가 있지만, CubeMX 6.18 + STM32H743에서는 System Core 목록에 설정 화면이 나타나지 않는다. (2026-12-10 확인)
 
 ### 수정 계획
 1. `STM32H743xx_FLASH.ld`를 복사해 별도 파일(예: `KDrone_FLASH.ld`)을 만든다.
@@ -123,3 +126,38 @@ CubeMX에서 Generate할 때마다 아래 파일이 다시 만들어진다. (202
 - [ ] CubeMX에서 위 권장 설정을 적용한다.
 - [ ] ESP32 → STM32 루프백 또는 실제 프레임 수신을 확인한다.
 - [ ] ESP32 전원을 끊거나 무선 링크를 끊었을 때 FC가 타임아웃 안에 페일세이프로 들어가는지 확인한다.
+
+---
+
+## 3. USB 초기화 호출 (`MX_USB_DEVICE_Init`)
+
+### 문제 요약
+- CubeMX는 FreeRTOS와 USB_DEVICE를 함께 쓰면 `MX_USB_DEVICE_Init()` 호출을 **첫 번째 태스크 함수 안에** 생성한다.
+- 우리 AppTask는 Code Generation Option이 **As weak**라서, 이 호출이 `Core/Src/freertos.c`의 `__weak void KApp_Task()` 안에 생성된다.
+- 실제로 실행되는 것은 `K-Drone/App/Src/KApp.c`의 `KApp_Task()`이므로 **`MX_USB_DEVICE_Init()`이 한 번도 호출되지 않는다**. 빌드는 되지만 USB가 PC에 인식되지 않는다.
+
+### 수정 방법
+`KApp_Task()`에서 제어 루프에 들어가기 전에 직접 호출한다. `freertos.c`의 weak 함수 본문은 USER CODE 블록 밖이라 고쳐도 Generate 때 덮어써지므로 건드리지 않는다.
+
+```c
+#include "usb_device.h"
+
+void KApp_Task(void *argument)
+{
+    (void)argument;
+
+    // CubeMX는 USB 초기화를 weak 태스크 안에 생성하므로, 그 태스크를 대체하는 여기서 호출한다
+    MX_USB_DEVICE_Init();
+
+    TickType_t lastWakeTick = xTaskGetTickCount();
+    ...
+}
+```
+
+- USB 스택은 FreeRTOS가 동작하는 중에 초기화되어야 하므로 `main()`의 `KApp_Init()`(스케줄러 시작 전)이 아니라 태스크 안에서 호출한다.
+- 나중에 CubeMX에서 태스크를 추가하거나 순서를 바꾸면 `MX_USB_DEVICE_Init()`이 다른 태스크 함수로 옮겨갈 수 있다. Generate 후 `freertos.c`에서 위치를 확인하고, 두 번 호출되지 않게 한다.
+
+### 확인 항목
+- [ ] `KApp_Task()`에 호출을 추가하고 빌드한다.
+- [ ] 보드를 PC에 연결해 장치 관리자에 COM 포트가 나타나는지 확인한다.
+- [ ] `CDC_Transmit_FS()`로 보낸 문자열이 터미널에 보이는지 확인한다.
