@@ -34,6 +34,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "KApp.h"
+#include "KDfu.h"
 
 /* USER CODE END Includes */
 
@@ -80,6 +81,7 @@ int main(void)
 {
 
   /* USER CODE BEGIN 1 */
+  KDfu_EnterIfRequested();
 
   /* USER CODE END 1 */
 
