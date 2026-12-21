@@ -8,7 +8,7 @@
 ## 폴더 구조
 | 경로 | 내용 | 수정 |
 | --- | --- | --- |
-| `K-Drone/` | 직접 작성하는 코드 (`App`, `Config`, `Drivers`, `Utils`) | 자유 |
+| `K-Drone/` | 직접 작성하는 코드 (`App`, `System`, `Drivers`, `Utils`) | 자유 |
 | `Core/` | CubeMX 생성 코드 | `USER CODE BEGIN` ~ `END` 블록 안에서만 |
 | `Drivers/`, `Middlewares/`, `startup_*.s`, `*.ld` | HAL·CMSIS·FreeRTOS·스타트업·링커 | 요청이 없으면 수정하지 않는다 |
 | `KCCI-Drone.ioc` | CubeMX 설정 | 직접 편집하지 않는다 |

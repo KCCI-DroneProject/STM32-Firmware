@@ -77,12 +77,12 @@ CubeMX에서도 섹션 배치를 바꿀 수 없다. Linker Settings는 힙과 �
   ```
   지상(Pi5 / Jetson UI) ──무선──> ESP32 ──UART──> STM32(FC)
   ```
+- ESP32는 **USART6 (PC6 TX / PC7 RX)**에 연결한다. USART2는 CLI가 사용한다(`KDefine.h`의 `K_CLI_UART`).
 - ESP32가 RC 수신기 자리를 대신하므로 CRSF, SBUS 같은 RC 전용 프로토콜을 따를 필요는 없다.
 
 ### 정해야 할 것
 | 항목 | 선택지 | 메모 |
 | --- | --- | --- |
-| 사용할 UART | USART6 (PC6 TX / PC7 RX) 또는 USART2 (PA2 TX / PA3 RX) | ArduPilot hwdef 기본 용도는 USART6 = RC 입력, USART2 = MSP DisplayPort(디지털 VTX)다. 실물 보드에서 ESP32를 연결하기 편한 패드와 전원 핀 위치를 보고 정한다 |
 | 통신 형식 | MAVLink 또는 자체 프레임 | 지상 프로그램이 MAVLink를 쓰면 ESP32는 바이트를 그대로 전달만 하면 되고, FC는 `MANUAL_CONTROL`과 `HEARTBEAT`를 받는다. 자체 프레임이면 헤더, 타입, 길이, 데이터, CRC16 구조로 설계한다 |
 | 지상 → ESP32 무선 방식 | ESP-NOW, Wi-Fi UDP, Pi5 서버 경유 등 | 지연 시간에 따라 페일세이프 타임아웃 값이 달라진다 |
 | 페일세이프 타임아웃과 동작 | 예: 200ms 동안 유효 프레임이 없으면 착륙 또는 모터 정지 | 팀에서 결정한다 |
@@ -94,7 +94,7 @@ CubeMX에서도 섹션 배치를 바꿀 수 없다. Linker Settings는 힙과 �
 - **조종 입력 우선 처리**: 텔레메트리와 같은 포트를 쓰더라도 조종 프레임 처리가 밀리지 않게 한다.
 
 ### 권장 UART 설정 (CubeMX)
-현재 ioc에는 USART6가 Asynchronous 모드로만 켜져 있고 나머지는 기본값이다. USART2는 Overrun Disable과 RX Pull-up이 설정되어 있다.
+현재 ioc에는 USART6가 Asynchronous 모드로만 켜져 있고 나머지는 기본값이다.
 
 | 항목 | 값 |
 | --- | --- |
@@ -114,15 +114,15 @@ CubeMX에서도 섹션 배치를 바꿀 수 없다. Linker Settings는 힙과 �
 ### 배선
 | ESP32 | STM32 보드 |
 | --- | --- |
-| TX | 사용할 UART의 RX |
-| RX | 사용할 UART의 TX |
+| TX | PC7 (USART6 RX) |
+| RX | PC6 (USART6 TX) |
 | GND | GND (공통 접지 필수) |
 
 - 둘 다 3.3V 로직이라 레벨 변환은 필요 없다.
 - ESP32 전원을 보드 패드에서 받으려면 패드 전압과 공급 가능 전류를 확인한다. ESP32는 Wi-Fi 송신 시 순간적으로 수백 mA를 쓴다.
 
 ### 확인 항목
-- [ ] 사용할 UART와 통신 형식을 정하고 이 문서를 갱신한다.
+- [ ] 통신 형식을 정하고 이 문서를 갱신한다.
 - [ ] CubeMX에서 위 권장 설정을 적용한다.
 - [ ] ESP32 → STM32 루프백 또는 실제 프레임 수신을 확인한다.
 - [ ] ESP32 전원을 끊거나 무선 링크를 끊었을 때 FC가 타임아웃 안에 페일세이프로 들어가는지 확인한다.
