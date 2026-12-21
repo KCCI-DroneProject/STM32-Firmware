@@ -4,8 +4,9 @@
 #include <stdio.h>
 
 #include "FreeRTOS.h"
-#include "KUart.h"
+#include "KUsb.h"
 #include "cmsis_os2.h"
+#include "main.h"
 
 /* 한 줄 최대 길이. 넘치는 부분은 잘린다. */
 #define K_LOG_BUFFER_SIZE    128
@@ -45,7 +46,7 @@ static void KLogger_ReportDropped(void)
         /* 큐를 비우는 쪽에서 부르므로 큐를 거치지 않고 바로 출력한다. */
         char buffer[K_LOG_BUFFER_SIZE];
         const int length = snprintf(buffer, sizeof(buffer), "[%lu][W] %lu logs dropped\r\n", (unsigned long)now, (unsigned long)count);
-        KUart_Write((const uint8_t *)buffer, (uint16_t)length);
+        KUsb_Write((const uint8_t *)buffer, (uint16_t)length);
     }
 }
 
@@ -63,11 +64,17 @@ void KLogger_Init(void)
 
 void KLogger_Update(void)
 {
+    /* 터미널이 열릴 때까지 큐에 보관해야 부팅 로그를 볼 수 있다. */
+    if (!KUsb_IsOpen())
+    {
+        return;
+    }
+
     char buffer[K_LOG_BUFFER_SIZE];
     const osStatus_t status = osMessageQueueGet(logQueue, buffer, NULL, 0);
     if (status == osOK)
     {
-        KUart_Write((const uint8_t *)buffer, (uint16_t)strlen(buffer));
+        KUsb_Write((const uint8_t *)buffer, (uint16_t)strlen(buffer));
     }
     KLogger_ReportDropped();
 }

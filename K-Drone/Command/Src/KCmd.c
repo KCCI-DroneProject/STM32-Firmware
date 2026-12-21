@@ -8,7 +8,7 @@
 
 #include "KImuCmd.h"
 #include "KSysCmd.h"
-#include "KUart.h"
+#include "KUsb.h"
 
 /* 가장 긴 명령 한 줄 + '\0' */
 #define K_CMD_LINE_SIZE    64
@@ -205,7 +205,7 @@ void KCmd_Printf(const char *format, ...)
     {
         length = K_CMD_OUTPUT_SIZE - 1;
     }
-    KUart_Write((const uint8_t *)buffer, (uint16_t)length);
+    KUsb_Write((const uint8_t *)buffer, (uint16_t)length);
 }
 
 bool KCmd_NextInt(const char **args, int32_t min, int32_t max, int32_t *value)

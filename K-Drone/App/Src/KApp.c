@@ -2,20 +2,19 @@
 #include "KCmd.h"
 #include "KDefine.h"
 #include "KLogger.h"
-#include "KUart.h"
+#include "KUsb.h"
 #include "FreeRTOS.h"
 #include "task.h"
-#include "usart.h"
 
 // 제어 루프 주기 (1ms = 1 kHz)
 #define KAPP_PERIOD_MS 1
 
-// CLI·로그 출력이 끝날 때까지 이 태스크가 멈춘다(한 줄 최대 약 11ms). 비행 제어는 우선순위가 더 높은 별도 태스크에 둔다.
+// CLI·로그 출력 중에는 이 태스크가 잠시 멈출 수 있다(PC가 읽지 않으면 한 번에 최대 100ms). 비행 제어는 우선순위가 더 높은 별도 태스크에 둔다.
 static void KApp_Update(void)
 {
 #if K_DEBUG
     uint8_t c;
-    while (KUart_Read(&c))
+    while (KUsb_Read(&c))
     {
         KCmd_ProcessChar((char)c);
     }
@@ -28,7 +27,6 @@ bool KApp_Init(void)
 
 #if K_DEBUG
     // 항상 마지막에 둔다. FreeRTOS 객체를 만들면 스케줄러 시작까지 인터럽트가 막혀 HAL_Delay가 끝나지 않는다.
-    KUart_Init(&K_CLI_UART);
     KLogger_Init();
     KLOG_INFO("KCCI-Drone %s start", K_STM_VERSION);
 #endif
@@ -43,6 +41,11 @@ void KApp_DeInit(void)
 void KApp_Task(void *argument)
 {
     (void)argument;
+
+#if K_DEBUG
+    // CubeMX는 USB 초기화를 weak KApp_Task 안에 생성하므로, 그 태스크를 대체하는 여기서 호출한다.
+    KUsb_Init();
+#endif
 
     TickType_t lastWakeTick = xTaskGetTickCount();
 
