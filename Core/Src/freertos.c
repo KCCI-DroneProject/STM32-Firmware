@@ -26,11 +26,6 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-#include "KCommand.h"
-#include "KDefine.h"
-#include "KLogger.h"
-#include "KUart.h"
-#include "usart.h"
 
 /* USER CODE END Includes */
 
@@ -109,13 +104,6 @@ void MX_FREERTOS_Init(void) {
 
   /* USER CODE BEGIN RTOS_THREADS */
   /* add threads, ... */
-  if (!KUart_Init(&K_CLI_UART))
-  {
-    Error_Handler();
-  }
-  KLogger_Init();
-  KCommand_Init();
-  KLOG_INFO("KCCI-Drone %s start", K_STM_VERSION);
   /* USER CODE END RTOS_THREADS */
 
   /* USER CODE BEGIN RTOS_EVENTS */
