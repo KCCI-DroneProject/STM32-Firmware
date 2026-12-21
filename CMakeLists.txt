@@ -53,6 +53,7 @@ file(GLOB KDRONE_SOURCES CONFIGURE_DEPENDS
 # K-Drone 헤더 폴더 목록 — 폴더를 새로 만들면 여기에 추가한다.
 set(KDRONE_INCLUDE_DIRS
     K-Drone/App/Inc
+    K-Drone/Drivers/Inc
     K-Drone/System
     K-Drone/Utils/Inc
 )
