@@ -46,6 +46,7 @@ target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
 # CONFIGURE_DEPENDS: 폴더 안에 파일을 추가·삭제하면 다음 빌드 때 자동으로 재구성된다.
 file(GLOB KDRONE_SOURCES CONFIGURE_DEPENDS
     K-Drone/App/Src/*.c
+    K-Drone/Command/Src/*.c
     K-Drone/Drivers/Src/*.c
     K-Drone/Utils/Src/*.c
 )
@@ -53,7 +54,9 @@ file(GLOB KDRONE_SOURCES CONFIGURE_DEPENDS
 # K-Drone 헤더 폴더 목록 — 폴더를 새로 만들면 여기에 추가한다.
 set(KDRONE_INCLUDE_DIRS
     K-Drone/App/Inc
-    K-Drone/Config
+    K-Drone/Command/Inc
+    K-Drone/Drivers/Inc
+    K-Drone/System
     K-Drone/Utils/Inc
 )
 
@@ -71,6 +74,8 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
 
 # 미리 컴파일할 표준 헤더 (모든 C 소스에 자동 포함된다)
 target_precompile_headers(${CMAKE_PROJECT_NAME} PRIVATE
+    <stdbool.h>
+    <stdint.h>
     <string.h>
 )
 

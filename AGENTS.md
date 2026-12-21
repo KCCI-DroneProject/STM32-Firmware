@@ -8,7 +8,7 @@
 ## 폴더 구조
 | 경로 | 내용 | 수정 |
 | --- | --- | --- |
-| `K-Drone/` | 직접 작성하는 코드 (`App`, `Config`, `Drivers`, `Utils`) | 자유 |
+| `K-Drone/` | 직접 작성하는 코드 (`App`, `Command`, `System`, `Drivers`, `Utils`) | 자유 |
 | `Core/` | CubeMX 생성 코드 | `USER CODE BEGIN` ~ `END` 블록 안에서만 |
 | `Drivers/`, `Middlewares/`, `startup_*.s`, `*.ld` | HAL·CMSIS·FreeRTOS·스타트업·링커 | 요청이 없으면 수정하지 않는다 |
 | `KCCI-Drone.ioc` | CubeMX 설정 | 직접 편집하지 않는다 |
@@ -36,6 +36,7 @@
 ### 하면 좋은 것
 - 값이 변하지 않는 변수와 매개변수에는 `const`를 붙인다.
 - 파일 내부에서만 쓰는 함수와 전역 변수에는 `static`을 붙인다.
+- `.c` 파일은 include → 상수·매크로 → `static` 변수 → `static` 함수 → 공개 함수 순서로 쓴다. 함수 사이에 전역 변수를 넣지 않고, 한 함수에서만 쓰는 테이블은 그 함수 안에 `static const`로 둔다. 단, 항목을 계속 추가하는 등록 테이블(`KCmd.c`의 `GROUPS`)은 찾기 쉽게 맨 위에 둔다.
 - 헤더에는 그 헤더가 직접 쓰는 헤더만 include하고, 가능하면 필요한 헤더는 소스 파일에서 include한다. (상호 참조 방지)
 
 ### 형식

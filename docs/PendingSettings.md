@@ -4,7 +4,7 @@
 | --- | --- | --- |
 | [1. DTCM과 DMA 버퍼 배치 (링커 수정)](#1-dtcm과-dma-버퍼-배치-링커-수정) | 보류 | SD 카드나 DMA를 실제로 쓰기 전 |
 | [2. ESP32 연결 UART (수동 조종 입력)](#2-esp32-연결-uart-수동-조종-입력) | 보류 | ESP32 펌웨어와 통신 형식을 정할 때 |
-| [3. USB 초기화 호출 (`MX_USB_DEVICE_Init`)](#3-usb-초기화-호출-mx_usb_device_init) | COM 포트 인식 확인, 데이터 송수신 확인 남음 | USB(가상 COM 포트)를 처음 쓰기 전 |
+| [3. USB 초기화 호출 (`MX_USB_DEVICE_Init`)](#3-usb-초기화-호출-mx_usb_device_init) | 보류 | USB(가상 COM 포트)를 처음 쓰기 전 |
 
 ---
 
@@ -77,12 +77,12 @@ CubeMX에서도 섹션 배치를 바꿀 수 없다. Linker Settings는 힙과 �
   ```
   지상(Pi5 / Jetson UI) ──무선──> ESP32 ──UART──> STM32(FC)
   ```
+- ESP32는 **USART6 (PC6 TX / PC7 RX)**에 연결한다. CLI는 UART 대신 USB(C타입)를 사용한다.
 - ESP32가 RC 수신기 자리를 대신하므로 CRSF, SBUS 같은 RC 전용 프로토콜을 따를 필요는 없다.
 
 ### 정해야 할 것
 | 항목 | 선택지 | 메모 |
 | --- | --- | --- |
-| 사용할 UART | USART6 (PC6 TX / PC7 RX) 또는 USART2 (PA2 TX / PA3 RX) | ArduPilot hwdef 기본 용도는 USART6 = RC 입력, USART2 = MSP DisplayPort(디지털 VTX)다. 실물 보드에서 ESP32를 연결하기 편한 패드와 전원 핀 위치를 보고 정한다 |
 | 통신 형식 | MAVLink 또는 자체 프레임 | 지상 프로그램이 MAVLink를 쓰면 ESP32는 바이트를 그대로 전달만 하면 되고, FC는 `MANUAL_CONTROL`과 `HEARTBEAT`를 받는다. 자체 프레임이면 헤더, 타입, 길이, 데이터, CRC16 구조로 설계한다 |
 | 지상 → ESP32 무선 방식 | ESP-NOW, Wi-Fi UDP, Pi5 서버 경유 등 | 지연 시간에 따라 페일세이프 타임아웃 값이 달라진다 |
 | 페일세이프 타임아웃과 동작 | 예: 200ms 동안 유효 프레임이 없으면 착륙 또는 모터 정지 | 팀에서 결정한다 |
@@ -94,7 +94,7 @@ CubeMX에서도 섹션 배치를 바꿀 수 없다. Linker Settings는 힙과 �
 - **조종 입력 우선 처리**: 텔레메트리와 같은 포트를 쓰더라도 조종 프레임 처리가 밀리지 않게 한다.
 
 ### 권장 UART 설정 (CubeMX)
-현재 ioc에는 USART6가 Asynchronous 모드로만 켜져 있고 나머지는 기본값이다. USART2는 Overrun Disable과 RX Pull-up이 설정되어 있다.
+현재 ioc에는 USART6가 Asynchronous 모드로만 켜져 있고 나머지는 기본값이다.
 
 | 항목 | 값 |
 | --- | --- |
@@ -114,15 +114,15 @@ CubeMX에서도 섹션 배치를 바꿀 수 없다. Linker Settings는 힙과 �
 ### 배선
 | ESP32 | STM32 보드 |
 | --- | --- |
-| TX | 사용할 UART의 RX |
-| RX | 사용할 UART의 TX |
+| TX | PC7 (USART6 RX) |
+| RX | PC6 (USART6 TX) |
 | GND | GND (공통 접지 필수) |
 
 - 둘 다 3.3V 로직이라 레벨 변환은 필요 없다.
 - ESP32 전원을 보드 패드에서 받으려면 패드 전압과 공급 가능 전류를 확인한다. ESP32는 Wi-Fi 송신 시 순간적으로 수백 mA를 쓴다.
 
 ### 확인 항목
-- [ ] 사용할 UART와 통신 형식을 정하고 이 문서를 갱신한다.
+- [ ] 통신 형식을 정하고 이 문서를 갱신한다.
 - [ ] CubeMX에서 위 권장 설정을 적용한다.
 - [ ] ESP32 → STM32 루프백 또는 실제 프레임 수신을 확인한다.
 - [ ] ESP32 전원을 끊거나 무선 링크를 끊었을 때 FC가 타임아웃 안에 페일세이프로 들어가는지 확인한다.
@@ -136,28 +136,13 @@ CubeMX에서도 섹션 배치를 바꿀 수 없다. Linker Settings는 힙과 �
 - 우리 AppTask는 Code Generation Option이 **As weak**라서, 이 호출이 `Core/Src/freertos.c`의 `__weak void KApp_Task()` 안에 생성된다.
 - 실제로 실행되는 것은 `K-Drone/App/Src/KApp.c`의 `KApp_Task()`이므로 생성된 호출은 실행되지 않는다. `KApp_Task()`에서 직접 호출하지 않으면 빌드는 되지만 USB가 PC에 인식되지 않는다. (2026-12-21 호출 추가)
 
-### 수정 방법
-`KApp_Task()`에서 제어 루프에 들어가기 전에 직접 호출한다. `freertos.c`의 weak 함수 본문은 USER CODE 블록 밖이라 고쳐도 Generate 때 덮어써지므로 건드리지 않는다.
-
-```c
-#include "usb_device.h"
-
-void KApp_Task(void *argument)
-{
-    (void)argument;
-
-    // CubeMX는 USB 초기화를 weak 태스크 안에 생성하므로, 그 태스크를 대체하는 여기서 호출한다
-    MX_USB_DEVICE_Init();
-
-    TickType_t lastWakeTick = xTaskGetTickCount();
-    ...
-}
-```
+### 적용한 방법
+`KApp_Task()`에서 제어 루프에 들어가기 전에 `KUsb_Init()`을 호출하고, 그 안에서 `MX_USB_DEVICE_Init()`을 부른다. Release 빌드에서는 호출하지 않는다. `freertos.c`의 weak 함수 본문은 USER CODE 블록 밖이라 고쳐도 Generate 때 덮어써지므로 건드리지 않는다.
 
 - USB 스택은 FreeRTOS가 동작하는 중에 초기화되어야 하므로 `main()`의 `KApp_Init()`(스케줄러 시작 전)이 아니라 태스크 안에서 호출한다.
 - 나중에 CubeMX에서 태스크를 추가하거나 순서를 바꾸면 `MX_USB_DEVICE_Init()`이 다른 태스크 함수로 옮겨갈 수 있다. Generate 후 `freertos.c`에서 위치를 확인하고, 두 번 호출되지 않게 한다.
 
 ### 확인 항목
-- [x] `KApp_Task()`에 호출을 추가하고 빌드한다.
-- [x] 보드를 PC에 연결해 장치 관리자에 COM 포트가 나타나는지 확인한다. (2026-12-21 확인, `VID_0483&PID_5740`)
+- [ ] `KApp_Task()`에 호출을 추가하고 빌드한다.
+- [ ] 보드를 PC에 연결해 장치 관리자에 COM 포트가 나타나는지 확인한다.
 - [ ] `CDC_Transmit_FS()`로 보낸 문자열이 터미널에 보이는지 확인한다.
