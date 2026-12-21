@@ -1,7 +1,5 @@
 #pragma once
 
-#include <stdbool.h>
-
 // 스케줄러 시작 전에 main에서 호출한다. 대기는 HAL_Delay를 사용한다. (osDelay 사용 불가)
 bool KApp_Init(void);
 

@@ -71,6 +71,8 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
 
 # 미리 컴파일할 표준 헤더 (모든 C 소스에 자동 포함된다)
 target_precompile_headers(${CMAKE_PROJECT_NAME} PRIVATE
+    <stdbool.h>
+    <stdint.h>
     <string.h>
 )
 
