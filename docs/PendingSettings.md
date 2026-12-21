@@ -4,7 +4,7 @@
 | --- | --- | --- |
 | [1. DTCM과 DMA 버퍼 배치 (링커 수정)](#1-dtcm과-dma-버퍼-배치-링커-수정) | 보류 | SD 카드나 DMA를 실제로 쓰기 전 |
 | [2. ESP32 연결 UART (수동 조종 입력)](#2-esp32-연결-uart-수동-조종-입력) | 보류 | ESP32 펌웨어와 통신 형식을 정할 때 |
-| [3. USB 초기화 호출 (`MX_USB_DEVICE_Init`)](#3-usb-초기화-호출-mx_usb_device_init) | 보류 | USB(가상 COM 포트)를 처음 쓰기 전 |
+| [3. USB 초기화 호출 (`MX_USB_DEVICE_Init`)](#3-usb-초기화-호출-mx_usb_device_init) | COM 포트 인식 확인, 데이터 송수신 확인 남음 | USB(가상 COM 포트)를 처음 쓰기 전 |
 
 ---
 
@@ -134,7 +134,7 @@ CubeMX에서도 섹션 배치를 바꿀 수 없다. Linker Settings는 힙과 �
 ### 문제 요약
 - CubeMX는 FreeRTOS와 USB_DEVICE를 함께 쓰면 `MX_USB_DEVICE_Init()` 호출을 **첫 번째 태스크 함수 안에** 생성한다.
 - 우리 AppTask는 Code Generation Option이 **As weak**라서, 이 호출이 `Core/Src/freertos.c`의 `__weak void KApp_Task()` 안에 생성된다.
-- 실제로 실행되는 것은 `K-Drone/App/Src/KApp.c`의 `KApp_Task()`이므로 **`MX_USB_DEVICE_Init()`이 한 번도 호출되지 않는다**. 빌드는 되지만 USB가 PC에 인식되지 않는다.
+- 실제로 실행되는 것은 `K-Drone/App/Src/KApp.c`의 `KApp_Task()`이므로 생성된 호출은 실행되지 않는다. `KApp_Task()`에서 직접 호출하지 않으면 빌드는 되지만 USB가 PC에 인식되지 않는다. (2026-12-21 호출 추가)
 
 ### 수정 방법
 `KApp_Task()`에서 제어 루프에 들어가기 전에 직접 호출한다. `freertos.c`의 weak 함수 본문은 USER CODE 블록 밖이라 고쳐도 Generate 때 덮어써지므로 건드리지 않는다.
@@ -158,6 +158,6 @@ void KApp_Task(void *argument)
 - 나중에 CubeMX에서 태스크를 추가하거나 순서를 바꾸면 `MX_USB_DEVICE_Init()`이 다른 태스크 함수로 옮겨갈 수 있다. Generate 후 `freertos.c`에서 위치를 확인하고, 두 번 호출되지 않게 한다.
 
 ### 확인 항목
-- [ ] `KApp_Task()`에 호출을 추가하고 빌드한다.
-- [ ] 보드를 PC에 연결해 장치 관리자에 COM 포트가 나타나는지 확인한다.
+- [x] `KApp_Task()`에 호출을 추가하고 빌드한다.
+- [x] 보드를 PC에 연결해 장치 관리자에 COM 포트가 나타나는지 확인한다. (2026-12-21 확인, `VID_0483&PID_5740`)
 - [ ] `CDC_Transmit_FS()`로 보낸 문자열이 터미널에 보이는지 확인한다.

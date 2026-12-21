@@ -2,6 +2,7 @@
 #include "KDefine.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#include "usb_device.h"
 
 // 제어 루프 주기 (1ms = 1 kHz)
 #define KAPP_PERIOD_MS 1
@@ -24,6 +25,9 @@ static void KApp_Update(void)
 void KApp_Task(void *argument)
 {
     (void)argument;
+
+    // CubeMX는 USB 초기화를 weak 태스크 안에 생성하므로, 그 태스크를 대체하는 여기서 호출한다
+    MX_USB_DEVICE_Init();
 
     TickType_t lastWakeTick = xTaskGetTickCount();
 
