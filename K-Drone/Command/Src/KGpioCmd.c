@@ -105,7 +105,7 @@ KCmdGroup KGpioCmd_Get(void)
     static const KCmd commands[] = {
         {"list", "", "print all pins: name, pin, direction, level", KGpioCmd_List, NULL},
         {"read", "<name>", "print pin level (names: gpio list)", KGpioCmd_Read, NULL},
-        {"set", "<name> <0|1>", "set output level (led_r/g/b, buzzer only)", KGpioCmd_Set, NULL},
+        {"set", "<name> <0|1>", "set output (led_r/g/b: 0=on, buzzer)", KGpioCmd_Set, NULL},
     };
     return (KCmdGroup){
         .name = "gpio",
