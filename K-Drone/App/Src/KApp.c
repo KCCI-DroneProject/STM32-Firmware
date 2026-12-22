@@ -30,7 +30,7 @@ bool KApp_Init(void)
 
 void KApp_DeInit(void)
 {
-    // 모듈 정리는 모터 정지(출력 0)부터 추가한다.
+    KLOG_INFO("KCCI-Drone stop");
 }
 
 void KApp_Task(void *argument)
