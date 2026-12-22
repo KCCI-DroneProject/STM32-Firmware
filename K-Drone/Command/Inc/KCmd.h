@@ -36,3 +36,6 @@ void KCmd_Printf(const char *format, ...) __attribute__((format(printf, 1, 2)));
 // 시스템 명령 처리 및 유틸리티
 void KCmd_ProcessChar(char c);
 bool KCmd_NextInt(const char **args, int32_t min, int32_t max, int32_t *value);
+/* args에서 공백으로 구분된 단어 하나를 word에 복사하고 args를 그 뒤로 옮긴다.
+   단어가 없거나 size - 1자보다 길면 false를 반환하고 args는 그대로 둔다. */
+bool KCmd_NextWord(const char **args, char *word, uint8_t size);

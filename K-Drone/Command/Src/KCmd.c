@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <strings.h>
 
+#include "KGpioCmd.h"
 #include "KImuCmd.h"
 #include "KSysCmd.h"
 #include "KUsb.h"
@@ -22,6 +23,7 @@
 static const KCmdGroupGetter GROUPS[] = {
     KSysCmd_Get,
     KImuCmd_Get,
+    KGpioCmd_Get,
 };
 
 /* 아래 상태는 KCmd_ProcessChar()를 호출하는 태스크 하나만 쓴다. */
@@ -226,6 +228,18 @@ bool KCmd_NextInt(const char **args, int32_t min, int32_t max, int32_t *value)
     }
 
     *value = (int32_t)number;
+    *args = next;
+    return true;
+}
+
+bool KCmd_NextWord(const char **args, char *word, uint8_t size)
+{
+    const char *const next = KCmd_NextToken(*args, word, size);
+    if (next == NULL || word[0] == '\0')
+    {
+        return false;
+    }
+
     *args = next;
     return true;
 }
