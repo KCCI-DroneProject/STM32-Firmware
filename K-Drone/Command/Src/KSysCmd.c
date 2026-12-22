@@ -6,7 +6,7 @@
 #include "cmsis_os2.h"
 #include "main.h"
 
-/* 재부팅 전에 안내 문구가 PC로 전송될 시간 */
+/* 재부팅 전에 안내 문구와 종료 로그가 PC로 전송될 시간 */
 #define K_SYS_DFU_DELAY_MS 100
 
 static bool KSysCmd_Tick(const char *args)
@@ -38,8 +38,9 @@ static bool KSysCmd_Dfu(const char *args)
 {
     (void)args;
     KCmd_Printf("rebooting to DFU...\r\n");
-    osDelay(K_SYS_DFU_DELAY_MS);
     KApp_DeInit();
+    KLogger_Update();
+    osDelay(K_SYS_DFU_DELAY_MS);
     KDfu_Reboot();
     return true;
 }
