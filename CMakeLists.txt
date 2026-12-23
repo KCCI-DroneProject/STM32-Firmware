@@ -37,6 +37,11 @@ add_executable(${CMAKE_PROJECT_NAME})
 # Add STM32CubeMX generated sources
 add_subdirectory(cmake/stm32cubemx)
 
+# DMA1이 접근할 수 있도록 모터 전송 버퍼만 AXI SRAM에 둔다.
+set(KMOTOR_LINKER_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/K-Drone/Drivers/KMotor.ld")
+target_link_options(${CMAKE_PROJECT_NAME} PRIVATE "-T${KMOTOR_LINKER_SCRIPT}")
+set_property(TARGET ${CMAKE_PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS "${KMOTOR_LINKER_SCRIPT}")
+
 # Link directories setup
 target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined library search paths
