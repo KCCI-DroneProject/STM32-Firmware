@@ -6,7 +6,6 @@
 #include "KDefine.h"
 #include "KMotor.h"
 
-#define K_MOTOR_TEST_THROTTLE 148
 #define K_MOTOR_DEFAULT_MS 500
 
 static bool KMotorCmd_Run(const char *args, const bool test)
@@ -21,7 +20,7 @@ static bool KMotorCmd_Run(const char *args, const bool test)
         }
     }
 
-    int32_t throttle = K_MOTOR_TEST_THROTTLE;
+    int32_t throttle = K_MOTOR_IDLE_THROTTLE;
     int32_t durationMs = K_MOTOR_DEFAULT_MS;
     if (!test)
     {
@@ -73,6 +72,33 @@ static bool KMotorCmd_Set(const char *args)
     return true;
 }
 
+static bool KMotorCmd_Arm(const char *args)
+{
+    if (*args != '\0' || !KMotor_Arm())
+    {
+        (void)KMotor_Stop();
+        KCmd_Printf("DShot300 rejected\r\n");
+        return true;
+    }
+    KCmd_Printf("DShot300 preparing\r\n");
+    return true;
+}
+
+static bool KMotorCmd_Drive(const char *args)
+{
+    int32_t throttle;
+    bool running;
+    if (!KCmd_NextInt(&args, K_MOTOR_IDLE_THROTTLE, K_MOTOR_MAX_THROTTLE, &throttle) ||
+        args[strspn(args, " ")] != '\0' || !KMotor_Drive((uint16_t)throttle, &running))
+    {
+        (void)KMotor_Stop();
+        KCmd_Printf("DShot300 rejected\r\n");
+        return true;
+    }
+    KCmd_Printf("DShot300 %s\r\n", running ? "running" : "preparing");
+    return true;
+}
+
 static bool KMotorCmd_Stop(const char *args)
 {
     (void)args;
@@ -86,6 +112,8 @@ KCmdGroup KMotorCmd_Get(void)
     static const KCmd commands[] = {
         {"test", "<1-4|all>", "test selected motors with propellers removed", KMotorCmd_Test, NULL},
         {"set", "<1-4|all> <0|48-2047> [ms]", "1-50000 ms, default 500. Other motors stop", KMotorCmd_Set, NULL},
+        {"arm", "", "continuous bench test, remove propellers", KMotorCmd_Arm, NULL},
+        {"drive", "<148-2047>", "refresh all every 100 ms, use 148 while preparing", KMotorCmd_Drive, NULL},
         {"stop", "", "stop all motors", KMotorCmd_Stop, NULL},
     };
     return (KCmdGroup){

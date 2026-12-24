@@ -11,6 +11,7 @@
 #define K_MOTOR_FRAME_MS 2U
 #define K_MOTOR_DMA_TIMEOUT_MS 1U
 #define K_MOTOR_MAX_GAP_MS 50U
+#define K_MOTOR_LINK_TIMEOUT_MS 400U
 #define K_MOTOR_CHANNELS (TIM_CCER_CC1E | TIM_CCER_CC2E | TIM_CCER_CC3E | TIM_CCER_CC4E)
 
 #define DSHOT_BITS 16U
@@ -33,6 +34,8 @@ static MotorState state;
 static TickType_t phaseStart;
 static TickType_t lastFrame;
 static TickType_t runTicks;
+static bool continuous;
+static TickType_t lastCommand;
 static uint16_t requested[K_MOTOR_COUNT];
 static const uint16_t stopped[K_MOTOR_COUNT] = {0};
 
@@ -147,6 +150,7 @@ static bool KMotor_Start(void)
 
 static bool KMotor_Disable(void)
 {
+    continuous = false;
     state = MOTOR_IDLE;
     /* 전송 오류 시에도 출력을 먼저 차단한 뒤 타이머를 정지 상태로 되돌린다. */
     CLEAR_BIT(TIM1->BDTR, TIM_BDTR_MOE);
@@ -161,6 +165,11 @@ static bool KMotor_Disable(void)
         return false;
     }
     return true;
+}
+
+static bool KMotor_LinkExpired(const TickType_t now)
+{
+    return continuous && now - lastCommand >= pdMS_TO_TICKS(K_MOTOR_LINK_TIMEOUT_MS);
 }
 
 bool KMotor_Stop(void)
@@ -186,7 +195,7 @@ bool KMotor_Stop(void)
 
 bool KMotor_SetOutputs(const uint16_t outputs[K_MOTOR_COUNT], const uint32_t durationMs)
 {
-    if (outputs == NULL || durationMs == 0U || durationMs > K_MOTOR_MAX_MS)
+    if (continuous || outputs == NULL || durationMs == 0U || durationMs > K_MOTOR_MAX_MS)
     {
         (void)KMotor_Stop();
         return false;
@@ -231,6 +240,45 @@ bool KMotor_SetOutputs(const uint16_t outputs[K_MOTOR_COUNT], const uint32_t dur
     return true;
 }
 
+bool KMotor_Arm(void)
+{
+    const uint16_t idle[K_MOTOR_COUNT] = {
+        K_MOTOR_IDLE_THROTTLE, K_MOTOR_IDLE_THROTTLE, K_MOTOR_IDLE_THROTTLE, K_MOTOR_IDLE_THROTTLE
+    };
+    if (state != MOTOR_IDLE || !KMotor_SetOutputs(idle, K_MOTOR_LINK_TIMEOUT_MS))
+    {
+        (void)KMotor_Stop();
+        return false;
+    }
+    lastCommand = xTaskGetTickCount();
+    continuous = true;
+    return true;
+}
+
+bool KMotor_Drive(const uint16_t throttle, bool *const running)
+{
+    const TickType_t now = xTaskGetTickCount();
+    /* 늦게 도착한 갱신 명령으로 만료된 시동을 되살리지 않는다. */
+    if (!continuous || KMotor_LinkExpired(now) || running == NULL ||
+        throttle < K_MOTOR_IDLE_THROTTLE || throttle > K_MOTOR_MAX_THROTTLE ||
+        (state == MOTOR_READY && throttle != K_MOTOR_IDLE_THROTTLE))
+    {
+        (void)KMotor_Stop();
+        return false;
+    }
+    lastCommand = now;
+    *running = state == MOTOR_RUNNING;
+    if (*running && requested[0] != throttle)
+    {
+        for (uint8_t i = 0; i < K_MOTOR_COUNT; ++i)
+        {
+            requested[i] = throttle;
+        }
+        KMotor_BuildFrame(requested);
+    }
+    return true;
+}
+
 void KMotor_Update(void)
 {
     if (state == MOTOR_IDLE)
@@ -245,7 +293,13 @@ void KMotor_Update(void)
         KLOG_ERROR("DShot update timeout");
         return;
     }
-    if (state == MOTOR_RUNNING && now - phaseStart >= runTicks)
+    if (KMotor_LinkExpired(now))
+    {
+        (void)KMotor_Stop();
+        KLOG_ERROR("DShot link timeout");
+        return;
+    }
+    if (!continuous && state == MOTOR_RUNNING && now - phaseStart >= runTicks)
     {
         if (KMotor_Stop())
         {
