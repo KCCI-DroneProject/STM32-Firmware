@@ -25,3 +25,7 @@ mx.scratch
 # OS
 .DS_Store
 Thumbs.db
+
+# 테스트코드
+Tools/
+K-Drone/Drivers/Backup/
