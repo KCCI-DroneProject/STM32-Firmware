@@ -1,5 +1,6 @@
 #include "KApp.h"
 #include "KCmd.h"
+#include "KDShot.h"
 #include "KDefine.h"
 #include "KLogger.h"
 #include "KMotor.h"
@@ -8,11 +9,11 @@
 #include "task.h"
 #include "usb_device.h"
 
-#define KAPP_PERIOD_MS 1
-
-// CLI·로그 출력 중에는 이 태스크가 잠시 멈출 수 있다(PC가 읽지 않으면 한 번에 최대 100ms). 비행 제어는 우선순위가 더 높은 별도 태스크에 둔다.
+// CLI·로그 출력은 USB 전송 타임아웃까지 지연될 수 있어 비행 제어는 별도 태스크에 둔다.
 static void KApp_Update(void)
 {
+    KMotor_Update();
+
 #if K_DEBUG
     uint8_t c;
     while (KUsb_Read(&c))
@@ -21,24 +22,26 @@ static void KApp_Update(void)
     }
     if (!KUsb_IsOpen())
     {
-        (void)KMotor_Stop();
+        (void)KMotor_StopAll();
     }
-#endif
-    KMotor_Update();
-#if K_DEBUG
     KLogger_Update();
 #endif
 }
 
 bool KApp_Init(void)
 {
+    if (!KDShot_Init())
+    {
+        return false;
+    }
     KLOG_INFO("KCCI-Drone %s start", K_STM_VERSION);
     return true;
 }
 
 void KApp_DeInit(void)
 {
-    (void)KMotor_Stop();
+    (void)KMotor_StopAll();
+    (void)KDShot_DeInit();
     KLOG_INFO("KCCI-Drone stop");
 }
 

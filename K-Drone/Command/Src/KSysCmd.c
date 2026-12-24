@@ -1,13 +1,11 @@
 #include "KSysCmd.h"
 
 #include "KApp.h"
+#include "KDefine.h"
 #include "KDfu.h"
 #include "KLogger.h"
 #include "cmsis_os2.h"
 #include "main.h"
-
-/* 재부팅 전에 안내 문구와 종료 로그가 PC로 전송될 시간 */
-#define K_SYS_DFU_DELAY_MS 100
 
 static bool KSysCmd_Tick(const char *args)
 {

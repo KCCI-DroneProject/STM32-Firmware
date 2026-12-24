@@ -1,23 +1,12 @@
 #include "KCmd.h"
 
-#include <errno.h>
-#include <stdarg.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <strings.h>
-
+#include "KDefine.h"
 #include "KGpioCmd.h"
 #include "KImuCmd.h"
 #include "KMotorCmd.h"
 #include "KSysCmd.h"
 #include "KUsb.h"
 
-/* 가장 긴 명령 한 줄 + '\0' */
-#define K_CMD_LINE_SIZE    64
-/* 가장 긴 이름·숫자 인자("-2147483648") + '\0' */
-#define K_CMD_TOKEN_SIZE   12
-/* 응답 한 번의 최대 길이. 넘치는 부분은 잘린다. */
-#define K_CMD_OUTPUT_SIZE  128
 #define K_CMD_ASCII_DELETE 0x7F
 
 /* 명령 그룹 등록: K<이름>Cmd.c/.h를 만들고 여기에 한 줄 추가한다. */

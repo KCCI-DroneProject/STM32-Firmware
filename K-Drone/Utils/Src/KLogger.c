@@ -1,16 +1,8 @@
 #include "KLogger.h"
 
-#include <stdarg.h>
-#include <stdio.h>
-
+#include "KDefine.h"
 #include "KUsb.h"
 #include "main.h"
-
-/* 한 줄 최대 길이. 넘치는 부분은 잘린다. */
-#define K_LOG_BUFFER_SIZE    128
-/* 출력하기 전까지 쌓아둘 수 있는 줄 수. 넘치면 버리고 개수만 센다. */
-#define K_LOG_BUFFER_LINES   64
-#define K_LOG_DROP_REPORT_MS 1000
 
 static const char *const LEVEL_NAMES[] = {"", "E", "W", "I", "D"};
 
