@@ -104,7 +104,7 @@ KLogLevel KLogger_GetLevel(void)
     return logLevel;
 }
 
-void KLogger_Printf(KLogLevel level, const char *format, ...)
+void KLogger_Printf(KLogLevel level, const char *function, const char *format, ...)
 {
     if (level == K_LOG_LEVEL_NONE || level > logLevel || !KLogger_CanOutput())
     {
@@ -114,7 +114,7 @@ void KLogger_Printf(KLogLevel level, const char *format, ...)
     /* 줄바꿈 2바이트 자리를 남겨두고 본문을 채운다. */
     char buffer[K_LOG_BUFFER_SIZE];
     const int bodySize = K_LOG_BUFFER_SIZE - 2;
-    int length = snprintf(buffer, (size_t)bodySize, "[%lu][%s] ", (unsigned long)HAL_GetTick(), LEVEL_NAMES[level]);
+    int length = snprintf(buffer, (size_t)bodySize, "[%lu][%s] %s: ", (unsigned long)HAL_GetTick(), LEVEL_NAMES[level], function);
 
     va_list args;
     va_start(args, format);
