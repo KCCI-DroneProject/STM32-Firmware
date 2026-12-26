@@ -12,17 +12,11 @@
 // CLI·로그 출력은 USB 전송 타임아웃까지 지연될 수 있어 비행 제어는 별도 태스크에 둔다.
 static void KApp_Update(void)
 {
-    KMotor_Update();
-
 #if K_DEBUG
     uint8_t c;
     while (KUsb_Read(&c))
     {
         KCmd_ProcessChar((char)c);
-    }
-    if (!KUsb_IsOpen())
-    {
-        (void)KMotor_StopAll();
     }
     KLogger_Update();
 #endif

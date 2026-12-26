@@ -4,6 +4,8 @@
 #include "KDShot.h"
 #include "KDefine.h"
 #include "KLogger.h"
+#include "KUsb.h"
+#include "semphr.h"
 #include "task.h"
 
 typedef enum
@@ -20,6 +22,8 @@ typedef struct
     bool pending;
 } KMotorTimer;
 
+static StaticSemaphore_t motorMutexBuffer;
+static SemaphoreHandle_t motorMutex;
 static MotorState state;
 static TickType_t readyStart;
 static TickType_t lastFrame;
@@ -29,6 +33,11 @@ static bool continuous;
 static TickType_t lastCommand;
 static uint16_t requested[K_MOTOR_COUNT];
 static const uint16_t stopped[K_MOTOR_COUNT] = {0};
+
+static bool KMotor_Lock(void)
+{
+    return motorMutex != NULL && xSemaphoreTake(motorMutex, portMAX_DELAY) == pdTRUE;
+}
 
 static void KMotor_Disable(void)
 {
@@ -56,53 +65,7 @@ static bool KMotor_HasOutput(void)
     return false;
 }
 
-static bool KMotor_Apply(const KMotorId first, const uint16_t *const outputs, const uint8_t count,
-                         const uint32_t durationMs)
-{
-    if ((unsigned)first >= K_MOTOR_COUNT || count > K_MOTOR_COUNT - first || continuous || outputs == NULL ||
-        durationMs == 0U || durationMs > K_MOTOR_MAX_MS)
-    {
-        (void)KMotor_StopAll();
-        return false;
-    }
-    const TickType_t now = xTaskGetTickCount();
-    for (uint8_t i = 0; i < count; ++i)
-    {
-        const uint16_t throttle = outputs[i];
-        if (throttle != 0U && (throttle < K_MOTOR_MIN_THROTTLE || throttle > K_MOTOR_MAX_THROTTLE))
-        {
-            (void)KMotor_StopAll();
-            return false;
-        }
-    }
-    for (uint8_t i = 0; i < count; ++i)
-    {
-        requested[first + i] = outputs[i];
-        timers[first + i].pending = true;
-        timers[first + i].duration = pdMS_TO_TICKS(durationMs);
-    }
-    if (!KMotor_HasOutput())
-    {
-        const bool success = KMotor_StopAll();
-        return success;
-    }
-    if (state == MOTOR_IDLE)
-    {
-        if (!KDShot_Enable())
-        {
-            KMotor_Disable();
-            return false;
-        }
-        KDShot_BuildFrame(stopped);
-        state = MOTOR_READY;
-        readyStart = now;
-        lastFrame = now - pdMS_TO_TICKS(K_MOTOR_FRAME_MS);
-    }
-    frameChanged = true;
-    return true;
-}
-
-bool KMotor_StopAll(void)
+static bool KMotor_StopAllLocked(void)
 {
     if (state == MOTOR_IDLE)
     {
@@ -124,59 +87,77 @@ bool KMotor_StopAll(void)
     return true;
 }
 
-bool KMotor_SetOutputs(const uint16_t outputs[K_MOTOR_COUNT], const uint32_t durationMs)
+static bool KMotor_Apply(const KMotorId first, const uint16_t *const outputs, const uint8_t count,
+                         const uint32_t durationMs)
 {
-    const bool success = KMotor_Apply(K_MOTOR_1, outputs, K_MOTOR_COUNT, durationMs);
-    return success;
-}
-
-bool KMotor_Run(const KMotorId motor, const uint16_t throttle, const uint32_t durationMs)
-{
-    const bool success = KMotor_Apply(motor, &throttle, 1U, durationMs);
-    return success;
-}
-
-bool KMotor_SetSpeed(const KMotorId motor, const uint16_t throttle)
-{
-    const bool success = KMotor_Run(motor, throttle, K_MOTOR_DEFAULT_MS);
-    return success;
-}
-
-bool KMotor_GetSpeed(const KMotorId motor, uint16_t *const throttle)
-{
-    if ((unsigned)motor >= K_MOTOR_COUNT || throttle == NULL)
+    if ((unsigned)first >= K_MOTOR_COUNT || count > K_MOTOR_COUNT - first || continuous || outputs == NULL ||
+        durationMs == 0U || durationMs > K_MOTOR_MAX_MS)
     {
+        (void)KMotor_StopAllLocked();
         return false;
     }
-    *throttle = requested[motor];
+    const TickType_t now = xTaskGetTickCount();
+    for (uint8_t i = 0; i < count; ++i)
+    {
+        const uint16_t throttle = outputs[i];
+        if (throttle != 0U && (throttle < K_MOTOR_MIN_THROTTLE || throttle > K_MOTOR_MAX_THROTTLE))
+        {
+            (void)KMotor_StopAllLocked();
+            return false;
+        }
+    }
+    for (uint8_t i = 0; i < count; ++i)
+    {
+        requested[first + i] = outputs[i];
+        timers[first + i].pending = true;
+        timers[first + i].duration = pdMS_TO_TICKS(durationMs);
+    }
+    if (!KMotor_HasOutput())
+    {
+        const bool success = KMotor_StopAllLocked();
+        return success;
+    }
+    if (state == MOTOR_IDLE)
+    {
+        if (!KDShot_Enable())
+        {
+            KMotor_Disable();
+            return false;
+        }
+        KDShot_BuildFrame(stopped);
+        state = MOTOR_READY;
+        readyStart = now;
+        lastFrame = now - pdMS_TO_TICKS(K_MOTOR_FRAME_MS);
+    }
+    frameChanged = true;
     return true;
 }
 
-bool KMotor_Stop(const KMotorId motor)
+static bool KMotor_StopLocked(const KMotorId motor)
 {
     if ((unsigned)motor >= K_MOTOR_COUNT)
     {
-        (void)KMotor_StopAll();
+        (void)KMotor_StopAllLocked();
         return false;
     }
     requested[motor] = 0U;
     if (!KMotor_HasOutput())
     {
-        const bool success = KMotor_StopAll();
+        const bool success = KMotor_StopAllLocked();
         return success;
     }
     frameChanged = true;
     return true;
 }
 
-bool KMotor_Arm(void)
+static bool KMotor_ArmLocked(void)
 {
     const uint16_t idle[K_MOTOR_COUNT] = {
         K_MOTOR_IDLE_THROTTLE, K_MOTOR_IDLE_THROTTLE, K_MOTOR_IDLE_THROTTLE, K_MOTOR_IDLE_THROTTLE
     };
-    if (state != MOTOR_IDLE || !KMotor_SetOutputs(idle, K_MOTOR_LINK_TIMEOUT_MS))
+    if (state != MOTOR_IDLE || !KMotor_Apply(K_MOTOR_1, idle, K_MOTOR_COUNT, K_MOTOR_LINK_TIMEOUT_MS))
     {
-        (void)KMotor_StopAll();
+        (void)KMotor_StopAllLocked();
         return false;
     }
     lastCommand = xTaskGetTickCount();
@@ -184,7 +165,7 @@ bool KMotor_Arm(void)
     return true;
 }
 
-bool KMotor_Drive(const uint16_t throttle, bool *const running)
+static bool KMotor_DriveLocked(const uint16_t throttle, bool *const running)
 {
     const TickType_t now = xTaskGetTickCount();
     /* 늦게 도착한 갱신 명령으로 만료된 시동을 되살리지 않는다. */
@@ -192,7 +173,7 @@ bool KMotor_Drive(const uint16_t throttle, bool *const running)
         throttle < K_MOTOR_IDLE_THROTTLE || throttle > K_MOTOR_MAX_THROTTLE ||
         (state == MOTOR_READY && throttle != K_MOTOR_IDLE_THROTTLE))
     {
-        (void)KMotor_StopAll();
+        (void)KMotor_StopAllLocked();
         return false;
     }
     lastCommand = now;
@@ -212,23 +193,30 @@ bool KMotor_Drive(const uint16_t throttle, bool *const running)
     return true;
 }
 
-void KMotor_Update(void)
+static void KMotor_Update(void)
 {
     if (state == MOTOR_IDLE)
     {
         return;
     }
+#if K_DEBUG
+    if (!KUsb_IsOpen())
+    {
+        (void)KMotor_StopAllLocked();
+        return;
+    }
+#endif
     const TickType_t now = xTaskGetTickCount();
-    /* 앱 태스크가 오래 멈췄다면 이전 명령으로 모터를 다시 구동하지 않는다. */
+    /* 모터 태스크가 오래 멈췄다면 이전 명령으로 모터를 다시 구동하지 않는다. */
     if (now - lastFrame > pdMS_TO_TICKS(K_MOTOR_MAX_GAP_MS))
     {
-        (void)KMotor_StopAll();
+        (void)KMotor_StopAllLocked();
         KLOG_ERROR("DShot update timeout");
         return;
     }
     if (KMotor_LinkExpired(now))
     {
-        (void)KMotor_StopAll();
+        (void)KMotor_StopAllLocked();
         KLOG_ERROR("DShot link timeout");
         return;
     }
@@ -244,7 +232,7 @@ void KMotor_Update(void)
         }
         if (!KMotor_HasOutput())
         {
-            if (KMotor_StopAll())
+            if (KMotor_StopAllLocked())
             {
                 KLOG_INFO("DShot300 transmission complete");
             }
@@ -277,5 +265,110 @@ void KMotor_Update(void)
     if (!KDShot_SendFrame())
     {
         KMotor_Disable();
+    }
+}
+
+bool KMotor_SetOutputs(const uint16_t outputs[K_MOTOR_COUNT], const uint32_t durationMs)
+{
+    if (!KMotor_Lock())
+    {
+        return false;
+    }
+    const bool success = KMotor_Apply(K_MOTOR_1, outputs, K_MOTOR_COUNT, durationMs);
+    xSemaphoreGive(motorMutex);
+    return success;
+}
+
+bool KMotor_Run(const KMotorId motor, const uint16_t throttle, const uint32_t durationMs)
+{
+    if (!KMotor_Lock())
+    {
+        return false;
+    }
+    const bool success = KMotor_Apply(motor, &throttle, 1U, durationMs);
+    xSemaphoreGive(motorMutex);
+    return success;
+}
+
+bool KMotor_SetSpeed(const KMotorId motor, const uint16_t throttle)
+{
+    return KMotor_Run(motor, throttle, K_MOTOR_DEFAULT_MS);
+}
+
+bool KMotor_GetSpeed(const KMotorId motor, uint16_t *const throttle)
+{
+    if ((unsigned)motor >= K_MOTOR_COUNT || throttle == NULL)
+    {
+        return false;
+    }
+    if (!KMotor_Lock())
+    {
+        return false;
+    }
+    *throttle = requested[motor];
+    xSemaphoreGive(motorMutex);
+    return true;
+}
+
+bool KMotor_Stop(const KMotorId motor)
+{
+    if (!KMotor_Lock())
+    {
+        return false;
+    }
+    const bool success = KMotor_StopLocked(motor);
+    xSemaphoreGive(motorMutex);
+    return success;
+}
+
+bool KMotor_StopAll(void)
+{
+    if (!KMotor_Lock())
+    {
+        return false;
+    }
+    const bool success = KMotor_StopAllLocked();
+    xSemaphoreGive(motorMutex);
+    return success;
+}
+
+bool KMotor_Arm(void)
+{
+    if (!KMotor_Lock())
+    {
+        return false;
+    }
+    const bool success = KMotor_ArmLocked();
+    xSemaphoreGive(motorMutex);
+    return success;
+}
+
+bool KMotor_Drive(const uint16_t throttle, bool *const running)
+{
+    if (!KMotor_Lock())
+    {
+        return false;
+    }
+    const bool success = KMotor_DriveLocked(throttle, running);
+    xSemaphoreGive(motorMutex);
+    return success;
+}
+
+void KMotor_Task(void *argument)
+{
+    (void)argument;
+
+    // 생성 전에는 구동 명령을 거부한다.
+    motorMutex = xSemaphoreCreateMutexStatic(&motorMutexBuffer);
+    configASSERT(motorMutex != NULL);
+
+    while (1)
+    {
+        if (KMotor_Lock())
+        {
+            KMotor_Update();
+            xSemaphoreGive(motorMutex);
+        }
+        vTaskDelay(pdMS_TO_TICKS(K_MOTOR_PERIOD_MS));
     }
 }

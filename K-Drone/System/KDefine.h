@@ -38,6 +38,7 @@
 /* 모터 준비·정지 시간, 전송 주기와 타임아웃 */
 #define K_MOTOR_READY_MS        3000U
 #define K_MOTOR_STOP_MS         100U
+#define K_MOTOR_PERIOD_MS       1U
 #define K_MOTOR_FRAME_MS        2U
 #define K_MOTOR_MAX_GAP_MS      50U
 #define K_MOTOR_LINK_TIMEOUT_MS 400U
