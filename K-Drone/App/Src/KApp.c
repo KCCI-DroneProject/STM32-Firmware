@@ -12,13 +12,14 @@
 // CLI·로그 출력은 USB 전송 타임아웃까지 지연될 수 있어 비행 제어는 별도 태스크에 둔다.
 static void KApp_Update(void)
 {
-#if K_DEBUG
+    /* TODO: 시험을 위해 Release에서도 터미널 입력을 처리한다, 배포 전에 다시 제한한다. */
     uint8_t c;
     while (KUsb_Read(&c))
     {
         KCmd_ProcessChar((char)c);
     }
     KCmd_Update();
+#if K_DEBUG
     KLogger_Update();
 #endif
 }
@@ -44,10 +45,8 @@ void KApp_Task(void *argument)
 {
     (void)argument;
 
-#if K_DEBUG
     // CubeMX는 USB 초기화를 weak KApp_Task 안에 생성하므로, 그 태스크를 대체하는 여기서 호출한다.
     KUsb_Init();
-#endif
 
     TickType_t lastWakeTick = xTaskGetTickCount();
 

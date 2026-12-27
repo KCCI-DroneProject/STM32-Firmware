@@ -9,13 +9,13 @@
 
 K_COMMAND_GROUP(sys, "system tick, log level and DFU")
 
-K_COMMAND(sys, tick, "", "print uptime in ms")
+K_RELEASE_COMMAND(sys, tick, "", "print uptime in ms")
 {
     KCmd_Printf("tick=%lu ms\r\n", (unsigned long)HAL_GetTick());
     return true;
 }
 
-K_COMMAND(sys, log, "[0:none 1:error 2:warn 3:info 4:debug]", "get or set log level")
+K_RELEASE_COMMAND(sys, log, "[0:none 1:error 2:warn 3:info 4:debug]", "get or set log level")
 {
     /* 인자가 없으면 현재 레벨만 보여준다. */
     if (args[0] != '\0')
@@ -32,7 +32,7 @@ K_COMMAND(sys, log, "[0:none 1:error 2:warn 3:info 4:debug]", "get or set log le
     return true;
 }
 
-/* shortcut: 비행 중인지 확인하지 않는다, 시동(arm) 상태가 생기면 시동 중에는 거부한다. */
+/* TODO: 비행 중인지 확인하지 않는다, 시동(arm) 상태가 생기면 시동 중에는 거부한다. */
 K_COMMAND(sys, dfu, "", "reboot to USB firmware update mode")
 {
     KCmd_Printf("rebooting to DFU...\r\n");

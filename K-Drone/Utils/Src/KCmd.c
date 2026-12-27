@@ -53,6 +53,18 @@ static void KCmd_PrintItem(const char *prefix, const KCmdItem *item)
     KCmd_Printf("%s%s %s%s%s - %s\r\n", prefix, item->group, item->name, separator, item->usage, item->desc);
 }
 
+static bool KCmd_HasCommand(const char *group)
+{
+    for (const KCmdItem *item = firstItem; item != NULL; item = item->next)
+    {
+        if (item->handler != NULL && strcasecmp(group, item->group) == 0)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 static void KCmd_Execute(const char *args)
 {
     char group[K_CMD_TOKEN_SIZE];
@@ -63,12 +75,12 @@ static void KCmd_Execute(const char *args)
     bool isKnownGroup = false;
     for (const KCmdItem *item = firstItem; item != NULL; item = item->next)
     {
-        if (!hasGroup || strcasecmp(group, item->group) != 0)
+        if (!hasGroup || item->handler == NULL || strcasecmp(group, item->group) != 0)
         {
             continue;
         }
         isKnownGroup = true;
-        if (rest != NULL && item->handler != NULL && strcasecmp(name, item->name) == 0)
+        if (rest != NULL && strcasecmp(name, item->name) == 0)
         {
             const bool isValid = item->handler(rest + strspn(rest, " "));
             if (!isValid)
@@ -87,7 +99,9 @@ static void KCmd_Execute(const char *args)
     for (const KCmdItem *item = firstItem; item != NULL; item = item->next)
     {
         const bool isGroupItem = item->handler == NULL;
-        const bool isListed = isKnownGroup ? !isGroupItem && strcasecmp(group, item->group) == 0 : isGroupItem;
+        /* 명령이 모두 Debug 전용인 그룹은 Release에서 비어 있으므로 숨긴다. */
+        const bool isListed = isKnownGroup ? !isGroupItem && strcasecmp(group, item->group) == 0
+                                           : isGroupItem && KCmd_HasCommand(item->group);
         if (isListed)
         {
             KCmd_PrintItem("  ", item);

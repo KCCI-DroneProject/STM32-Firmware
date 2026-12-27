@@ -9,13 +9,13 @@ static void KImuCmd_Print(void)
 
 K_COMMAND_GROUP(imu, "IMU sensor")
 
-K_COMMAND(imu, read, "", "print accel and gyro (stub: always 0)")
+K_RELEASE_COMMAND(imu, read, "", "print accel and gyro (stub: always 0)")
 {
     KImuCmd_Print();
     return true;
 }
 
-K_COMMAND(imu, stream, "", "start or stop continuous print (stub: always 0)")
+K_RELEASE_COMMAND(imu, stream, "", "start or stop continuous print (stub: always 0)")
 {
     KCmd_ToggleRepeat(KImuCmd_Print, K_IMU_STREAM_PERIOD_MS);
     return true;

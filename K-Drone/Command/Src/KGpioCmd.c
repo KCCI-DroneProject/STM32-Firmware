@@ -58,7 +58,7 @@ static uint8_t KGpioCmd_ReadLevel(const KGpioPin *pin)
 
 K_COMMAND_GROUP(gpio, "read GPIO pins and drive LED/buzzer")
 
-K_COMMAND(gpio, list, "", "print all pins: name, pin, direction, level")
+K_RELEASE_COMMAND(gpio, list, "", "print all pins: name, pin, direction, level")
 {
     for (uint8_t i = 0; i < K_GPIO_PIN_COUNT; ++i)
     {
@@ -69,7 +69,7 @@ K_COMMAND(gpio, list, "", "print all pins: name, pin, direction, level")
     return true;
 }
 
-K_COMMAND(gpio, read, "<name>", "print pin level (names: gpio list)")
+K_RELEASE_COMMAND(gpio, read, "<name>", "print pin level (names: gpio list)")
 {
     const KGpioPin *const pin = KGpioCmd_NextPin(&args);
     if (pin == NULL)
@@ -81,7 +81,7 @@ K_COMMAND(gpio, read, "<name>", "print pin level (names: gpio list)")
     return true;
 }
 
-K_COMMAND(gpio, set, "<name> <0|1>", "set output (led_r/g/b: 0=on, buzzer)")
+K_RELEASE_COMMAND(gpio, set, "<name> <0|1>", "set output (led_r/g/b: 0=on, buzzer)")
 {
     const KGpioPin *const pin = KGpioCmd_NextPin(&args);
     if (pin == NULL || !pin->writable)
