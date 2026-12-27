@@ -1,8 +1,10 @@
 #include "KImu.h"
 
 #include <string.h>
+#include "FreeRTOS.h"
 #include "KLogger.h"
 #include "main.h"
+#include "semphr.h"
 #include "spi.h"
 
 /* BMI088 레지스터 (데이터시트 이름을 따른다) */
@@ -114,8 +116,10 @@ static const KImuDevice BMI088_GYRO = {&hspi2, BMI088_GyroCS_GPIO_Port, BMI088_G
 static const KImuDevice BMI270 = {&hspi3, BMI270_CS_GPIO_Port, BMI270_CS_Pin, 1};
 
 static bool isReady[K_IMU_COUNT] = {false};
+/* 비행 태스크와 CLI 명령(imu)이 같은 IMU를 읽으므로 IMU마다 잠근다. 두 IMU는 SPI 버스가 달라 따로 잠근다. */
+static StaticSemaphore_t lockBuffers[K_IMU_COUNT];
+static SemaphoreHandle_t locks[K_IMU_COUNT];
 
-// TODO: SPI 보호 장치가 없다, KImu_Read를 두 태스크 이상에서 부르게 되면 뮤텍스를 추가
 static bool KImu_ReadRegisters(const KImuDevice *device, const uint8_t reg, uint8_t *data, const uint8_t size)
 {
     if (size > K_IMU_MAX_READ_SIZE)
@@ -432,18 +436,23 @@ bool KImu_Init(void)
     isReady[K_IMU_BMI270] = KImu_InitBmi270();
 
     KLOG_INFO("BMI088 %s, BMI270 %s", isReady[K_IMU_BMI088] ? "ready" : "fail", isReady[K_IMU_BMI270] ? "ready" : "fail");
+
+    // FreeRTOS 객체를 만들면 스케줄러 시작 전까지 인터럽트가 막혀 HAL_Delay가 끝나지 않으므로, 설정이 모두 끝난 뒤에 만든다.
+    for (uint8_t id = 0; id < K_IMU_COUNT; id++)
+    {
+        locks[id] = xSemaphoreCreateMutexStatic(&lockBuffers[id]);
+        configASSERT(locks[id] != NULL);
+    }
     return isReady[K_IMU_BMI088] && isReady[K_IMU_BMI270];
 }
 
 bool KImu_Read(const KImuId id, KImuData *data)
 {
-    if (id >= K_IMU_COUNT || !isReady[id])
+    if (id >= K_IMU_COUNT || !isReady[id] || xSemaphoreTake(locks[id], pdMS_TO_TICKS(K_IMU_SPI_TIMEOUT_MS)) != pdTRUE)
     {
         return false;
     }
-    if (id == K_IMU_BMI088)
-    {
-        return KImu_ReadBmi088(data);
-    }
-    return KImu_ReadBmi270(data);
+    const bool success = id == K_IMU_BMI088 ? KImu_ReadBmi088(data) : KImu_ReadBmi270(data);
+    xSemaphoreGive(locks[id]);
+    return success;
 }
