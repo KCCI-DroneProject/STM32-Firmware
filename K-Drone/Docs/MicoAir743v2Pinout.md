@@ -18,7 +18,7 @@
 ## 출처
 | 자료 | 위치 | 내용 |
 | --- | --- | --- |
-| 그림 2장 | ArduPilot `libraries/AP_HAL_ChibiOS/hwdef/MicoAir743v2/`에서 복사 (`docs/images/`) | 커넥터별 신호 이름, 보드 크기 |
+| 그림 2장 | ArduPilot `libraries/AP_HAL_ChibiOS/hwdef/MicoAir743v2/`에서 복사 (`K-Drone/Docs/images/`) | 커넥터별 신호 이름, 보드 크기 |
 | 보드 정의 | 같은 폴더 `hwdef.dat` | 신호별 MCU 핀 번호 |
 | 설명 | 같은 폴더 `README.md` | UART 기본 용도, PWM 그룹, 배터리 측정 |
 

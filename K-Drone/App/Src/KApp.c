@@ -2,6 +2,7 @@
 #include "KCmd.h"
 #include "KDShot.h"
 #include "KDefine.h"
+#include "KImu.h"
 #include "KLogger.h"
 #include "KMotor.h"
 #include "KUsb.h"
@@ -31,6 +32,11 @@ bool KApp_Init(void)
         return false;
     }
     KLOG_INFO("KCCI-Drone %s start", K_STM_VERSION);
+    // TODO: IMU가 없어도 CLI로 원인을 보도록 계속 실행한다, 비행 제어를 붙이면 IMU 실패 시 시동을 막는다
+    if (!KImu_Init())
+    {
+        KLOG_ERROR("IMU init fail");
+    }
     return true;
 }
 
