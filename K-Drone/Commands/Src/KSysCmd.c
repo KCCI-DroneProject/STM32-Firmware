@@ -4,6 +4,7 @@
 #include "KDefine.h"
 #include "KDfu.h"
 #include "KLogger.h"
+#include "KMotor.h"
 #include "cmsis_os2.h"
 #include "main.h"
 
@@ -43,9 +44,13 @@ K_RELEASE_COMMAND(sys, log, "[0:none 1:error 2:warn 3:info 4:debug]", "get or se
     return true;
 }
 
-/* TODO: 비행 중인지 확인하지 않는다, 시동(arm) 상태가 생기면 시동 중에는 거부한다. */
 K_COMMAND(sys, dfu, "", "reboot to USB firmware update mode")
 {
+    if (!KMotor_PrepareDfu())
+    {
+        KCmd_Printf("stop motors before DFU\r\n");
+        return true;
+    }
     KCmd_Printf("rebooting to DFU...\r\n");
     KApp_DeInit();
     KLogger_Update();
