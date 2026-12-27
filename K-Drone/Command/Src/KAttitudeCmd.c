@@ -89,7 +89,7 @@ static void KAttitudeCmd_Update(void)
 
 K_COMMAND_GROUP(att, "attitude estimate (BMI270, Mahony)")
 
-K_COMMAND(att, stream, "", "start or stop: keep still 1s, then roll/pitch/yaw every 100ms")
+K_RELEASE_COMMAND(att, stream, "", "start or stop: keep still 1s, then roll/pitch/yaw every 100ms")
 {
     // 켜든 끄든 처음부터 다시 보정하도록 비운다.
     memset(&calibSum, 0, sizeof(calibSum));

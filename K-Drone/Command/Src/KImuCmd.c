@@ -126,19 +126,19 @@ static void KImuCmd_StatUpdate(void)
 
 K_COMMAND_GROUP(imu, "IMU sensors (BMI088, BMI270)")
 
-K_COMMAND(imu, read, "", "print accel(mm/s^2), gyro(mrad/s) in body frame")
+K_RELEASE_COMMAND(imu, read, "", "print accel(mm/s^2), gyro(mrad/s) in body frame")
 {
     KImuCmd_PrintNow();
     return true;
 }
 
-K_COMMAND(imu, stream, "", "start or stop printing every 100ms")
+K_RELEASE_COMMAND(imu, stream, "", "start or stop printing every 100ms")
 {
     KCmd_ToggleRepeat(KImuCmd_PrintNow, K_IMU_STREAM_PERIOD_MS);
     return true;
 }
 
-K_COMMAND(imu, stat, "", "start or stop mean and std every 3s")
+K_RELEASE_COMMAND(imu, stat, "", "start or stop mean and std every 3s")
 {
     // 켜든 끄든 이전 값이 남지 않게 비운다.
     KImuCmd_ResetStats();

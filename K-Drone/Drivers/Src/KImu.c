@@ -115,7 +115,7 @@ static const KImuDevice BMI270 = {&hspi3, BMI270_CS_GPIO_Port, BMI270_CS_Pin, 1}
 
 static bool isReady[K_IMU_COUNT] = {false};
 
-// shortcut: SPI 보호 장치가 없다, KImu_Read를 두 태스크 이상에서 부르게 되면 뮤텍스를 추가
+// TODO: SPI 보호 장치가 없다, KImu_Read를 두 태스크 이상에서 부르게 되면 뮤텍스를 추가
 static bool KImu_ReadRegisters(const KImuDevice *device, const uint8_t reg, uint8_t *data, const uint8_t size)
 {
     if (size > K_IMU_MAX_READ_SIZE)
