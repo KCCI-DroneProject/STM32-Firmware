@@ -1,15 +1,11 @@
 #include "KUsb.h"
 
 #include "FreeRTOS.h"
+#include "KDefine.h"
 #include "cmsis_os2.h"
 #include "main.h"
 #include "usb_device.h"
 #include "usbd_cdc_if.h"
-
-/* 태스크가 읽기 전까지 쌓아둘 수 있는 수신 바이트 수. 넘치면 버린다. */
-#define K_USB_RX_QUEUE_SIZE  128
-#define K_USB_TX_BUFFER_SIZE 128
-#define K_USB_TX_TIMEOUT_MS  100
 
 /* CubeMX가 접근 함수를 만들지 않아 직접 참조한다. */
 extern USBD_HandleTypeDef hUsbDeviceFS;

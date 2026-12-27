@@ -1,7 +1,5 @@
 #include "KGpioCmd.h"
 
-#include <strings.h>
-
 #include "main.h"
 
 #define K_GPIO_NAME_SIZE 12
