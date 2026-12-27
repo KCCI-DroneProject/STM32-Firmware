@@ -13,6 +13,7 @@
 | `Drivers/`, `Middlewares/`, `startup_*.s`, `*.ld` | HAL·CMSIS·FreeRTOS·스타트업·링커 | 요청이 없으면 수정하지 않는다 |
 | `KCCI-Drone.ioc` | CubeMX 설정 | 직접 편집하지 않는다 |
 
+- 터미널 명령은 `K-Drone/Command/Src/K<이름>Cmd.c`에 `K_COMMAND_GROUP`, `K_COMMAND`(`KCmd.h`)로 정의한다. 자동 등록되며 헤더는 만들지 않는다. Debug 빌드에만 들어간다.
 - `K-Drone/` 폴더는 `CMakeLists.txt`의 `KDRONE_SOURCES`(소스, `폴더/*.c` 형태), `KDRONE_INCLUDE_DIRS`(헤더) 목록에 등록한다. 등록된 소스 폴더 안의 `.c`는 자동 포함되므로 파일 추가 때는 CMake를 수정하지 않고, 새 폴더를 만들 때만 목록에 추가한다.
 - 미리 컴파일할 표준 헤더(PCH)는 `CMakeLists.txt`의 `target_precompile_headers`에 추가한다. 프로젝트 헤더는 넣지 않는다.
 
@@ -36,7 +37,7 @@
 ### 하면 좋은 것
 - 값이 변하지 않는 변수와 매개변수에는 `const`를 붙인다.
 - 파일 내부에서만 쓰는 함수와 전역 변수에는 `static`을 붙인다.
-- `.c` 파일은 include → 상수·매크로 → `static` 변수 → `static` 함수 → 공개 함수 순서로 쓴다. 함수 사이에 전역 변수를 넣지 않고, 한 함수에서만 쓰는 테이블은 그 함수 안에 `static const`로 둔다. 단, 항목을 계속 추가하는 등록 테이블(`KCmd.c`의 `GROUPS`)은 찾기 쉽게 맨 위에 둔다.
+- `.c` 파일은 include → 상수·매크로 → `static` 변수 → `static` 함수 → 공개 함수 순서로 쓴다. 함수 사이에 전역 변수를 넣지 않고, 한 함수에서만 쓰는 테이블은 그 함수 안에 `static const`로 둔다.
 - 헤더에는 그 헤더가 직접 쓰는 헤더만 include하고, 가능하면 필요한 헤더는 소스 파일에서 include한다. (상호 참조 방지)
 
 ### 형식

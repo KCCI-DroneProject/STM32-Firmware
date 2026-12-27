@@ -1,4 +1,4 @@
-#include "KMotorCmd.h"
+#include "KCmd.h"
 
 #include "KDefine.h"
 #include "KMotor.h"
@@ -67,13 +67,17 @@ static bool KMotorCmd_Run(const char *args, const bool test)
     return true;
 }
 
-static bool KMotorCmd_Test(const char *args)
+K_COMMAND_GROUP(motor, "bench motor control (remove propellers)")
+
+K_COMMAND(motor, test, "<1-4|all>", "test selected motors with propellers removed")
 {
     const bool valid = KMotorCmd_Run(args, true);
     return valid;
 }
 
-static bool KMotorCmd_Set(const char *args)
+K_COMMAND(motor, set, "<1-4|all> <0|48-2047> [ms]",
+          "1-" K_MOTOR_CMD_TEXT(K_MOTOR_MAX_MS)
+          " ms, default " K_MOTOR_CMD_TEXT(K_MOTOR_DEFAULT_MS) ". Other motors unchanged")
 {
     if (!KMotorCmd_Run(args, false))
     {
@@ -83,7 +87,7 @@ static bool KMotorCmd_Set(const char *args)
     return true;
 }
 
-static bool KMotorCmd_Arm(const char *args)
+K_COMMAND(motor, arm, "", "continuous bench test, remove propellers")
 {
     if (*args != '\0' || !KMotor_Arm())
     {
@@ -95,7 +99,8 @@ static bool KMotorCmd_Arm(const char *args)
     return true;
 }
 
-static bool KMotorCmd_Drive(const char *args)
+K_COMMAND(motor, drive, "<" K_MOTOR_CMD_TEXT(K_MOTOR_IDLE_THROTTLE) "-2047>",
+          "refresh all every 100 ms, use " K_MOTOR_CMD_TEXT(K_MOTOR_IDLE_THROTTLE) " while preparing")
 {
     int32_t throttle;
     bool running;
@@ -110,7 +115,7 @@ static bool KMotorCmd_Drive(const char *args)
     return true;
 }
 
-static bool KMotorCmd_Stop(const char *args)
+K_COMMAND(motor, stop, "[1-4|all]", "stop selected motor or all by default")
 {
     if (*args != '\0' && strcasecmp(args, "all") != 0)
     {
@@ -133,25 +138,4 @@ static bool KMotorCmd_Stop(const char *args)
     const bool stopped = KMotor_StopAll();
     KCmd_Printf(stopped ? "DShot300 output off\r\n" : "DShot300 stop failed\r\n");
     return true;
-}
-
-KCmdGroup KMotorCmd_Get(void)
-{
-    static const KCmd commands[] = {
-        {"test", "<1-4|all>", "test selected motors with propellers removed", KMotorCmd_Test, NULL},
-        {"set", "<1-4|all> <0|48-2047> [ms]",
-         "1-" K_MOTOR_CMD_TEXT(K_MOTOR_MAX_MS) " ms, default " K_MOTOR_CMD_TEXT(K_MOTOR_DEFAULT_MS) ". Other motors unchanged",
-         KMotorCmd_Set, NULL},
-        {"arm", "", "continuous bench test, remove propellers", KMotorCmd_Arm, NULL},
-        {"drive", "<" K_MOTOR_CMD_TEXT(K_MOTOR_IDLE_THROTTLE) "-2047>",
-         "refresh all every 100 ms, use " K_MOTOR_CMD_TEXT(K_MOTOR_IDLE_THROTTLE) " while preparing",
-         KMotorCmd_Drive, NULL},
-        {"stop", "[1-4|all]", "stop selected motor or all by default", KMotorCmd_Stop, NULL},
-    };
-    return (KCmdGroup){
-        .name = "motor",
-        .desc = "bench motor control (remove propellers)",
-        .commands = commands,
-        .commandCount = K_CMD_COUNT(commands),
-    };
 }
