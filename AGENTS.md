@@ -8,11 +8,12 @@
 ## 폴더 구조
 | 경로 | 내용 | 수정 |
 | --- | --- | --- |
-| `K-Drone/` | 직접 작성하는 코드 (`App`, `Command`, `System`, `Drivers`, `Utils`) | 자유 |
+| `K-Drone/` | 직접 작성하는 코드 (`App`, `Command`, `System`, `Drivers`, `Flight`, `Utils`)와 문서 (`Docs`) | 자유 |
 | `Core/` | CubeMX 생성 코드 | `USER CODE BEGIN` ~ `END` 블록 안에서만 |
 | `Drivers/`, `Middlewares/`, `startup_*.s`, `*.ld` | HAL·CMSIS·FreeRTOS·스타트업·링커 | 요청이 없으면 수정하지 않는다 |
 | `KCCI-Drone.ioc` | CubeMX 설정 | 직접 편집하지 않는다 |
 
+- 터미널 명령은 `K-Drone/Command/Src/K<이름>Cmd.c`에 `K_COMMAND_GROUP`과 `K_COMMAND`(Debug 전용) 또는 `K_RELEASE_COMMAND`(Release에도 포함)로 정의한다(`KCmd.h`). 자동 등록되며 헤더는 만들지 않는다. 지금은 시험을 위해 `motor` 그룹과 `sys dfu`를 뺀 모든 명령이 Release에도 들어가 있다.
 - `K-Drone/` 폴더는 `CMakeLists.txt`의 `KDRONE_SOURCES`(소스, `폴더/*.c` 형태), `KDRONE_INCLUDE_DIRS`(헤더) 목록에 등록한다. 등록된 소스 폴더 안의 `.c`는 자동 포함되므로 파일 추가 때는 CMake를 수정하지 않고, 새 폴더를 만들 때만 목록에 추가한다.
 - 미리 컴파일할 표준 헤더(PCH)는 `CMakeLists.txt`의 `target_precompile_headers`에 추가한다. 프로젝트 헤더는 넣지 않는다.
 
@@ -36,7 +37,7 @@
 ### 하면 좋은 것
 - 값이 변하지 않는 변수와 매개변수에는 `const`를 붙인다.
 - 파일 내부에서만 쓰는 함수와 전역 변수에는 `static`을 붙인다.
-- `.c` 파일은 include → 상수·매크로 → `static` 변수 → `static` 함수 → 공개 함수 순서로 쓴다. 함수 사이에 전역 변수를 넣지 않고, 한 함수에서만 쓰는 테이블은 그 함수 안에 `static const`로 둔다. 단, 항목을 계속 추가하는 등록 테이블(`KCmd.c`의 `GROUPS`)은 찾기 쉽게 맨 위에 둔다.
+- `.c` 파일은 include → 상수·매크로 → `static` 변수 → `static` 함수 → 공개 함수 순서로 쓴다. 함수 사이에 전역 변수를 넣지 않고, 한 함수에서만 쓰는 테이블은 그 함수 안에 `static const`로 둔다.
 - 헤더에는 그 헤더가 직접 쓰는 헤더만 include하고, 가능하면 필요한 헤더는 소스 파일에서 include한다. (상호 참조 방지)
 
 ### 형식
@@ -71,7 +72,7 @@ int KPoint_GetXPos(void)
 - 줄 수보다 가독성과 정확성을 우선한다. 난해한 한 줄 표현, 매크로 남용, 의미 없는 축약을 피한다.
 - 변경 전에 호출부와 영향을 받는 설정(`Core/Inc/*.h`, `FreeRTOSConfig.h`, `.ioc`)을 검색한다. 공통 원인을 한 곳에서 고치고 필요한 연결부까지 완료한다.
 - 입력 검증, 오류 처리, 타임아웃, 페일세이프(모터 정지 등), 인터럽트 안전성은 간결화를 이유로 제거하지 않는다.
-- 주석은 코드로 드러나지 않는 이유를 짧게 설명한다. 알려진 임시 제약은 `shortcut: <제약>, <개선이 필요한 조건>`으로 기록한다.
+- 주석은 코드로 드러나지 않는 이유를 짧게 설명한다. 알려진 임시 제약은 `TODO: <제약>, <개선이 필요한 조건>`으로 기록한다.
 - 검색은 `rg`로 범위를 좁히고, 이미 확인한 내용을 불필요하게 다시 읽지 않는다. 문서·로그·답변은 필요한 정보 위주로 유지한다.
 
 ## 펌웨어 구현 규칙

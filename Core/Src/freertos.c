@@ -61,6 +61,30 @@ const osThreadAttr_t AppTask_attributes = {
   .stack_size = sizeof(appTaskBuffer),
   .priority = (osPriority_t) osPriorityNormal,
 };
+/* Definitions for MotorTask */
+osThreadId_t MotorTaskHandle;
+uint32_t MotorTaskBuffer[ 512 ];
+osStaticThreadDef_t MotorTaskControlBlock;
+const osThreadAttr_t MotorTask_attributes = {
+  .name = "MotorTask",
+  .cb_mem = &MotorTaskControlBlock,
+  .cb_size = sizeof(MotorTaskControlBlock),
+  .stack_mem = &MotorTaskBuffer[0],
+  .stack_size = sizeof(MotorTaskBuffer),
+  .priority = (osPriority_t) osPriorityHigh,
+};
+/* Definitions for FlightTask */
+osThreadId_t FlightTaskHandle;
+uint32_t FlightTaskBuffer[ 1024 ];
+osStaticThreadDef_t FlightTaskControlBlock;
+const osThreadAttr_t FlightTask_attributes = {
+  .name = "FlightTask",
+  .cb_mem = &FlightTaskControlBlock,
+  .cb_size = sizeof(FlightTaskControlBlock),
+  .stack_mem = &FlightTaskBuffer[0],
+  .stack_size = sizeof(FlightTaskBuffer),
+  .priority = (osPriority_t) osPriorityAboveNormal,
+};
 
 /* Private function prototypes -----------------------------------------------*/
 /* USER CODE BEGIN FunctionPrototypes */
@@ -68,6 +92,8 @@ const osThreadAttr_t AppTask_attributes = {
 /* USER CODE END FunctionPrototypes */
 
 void KApp_Task(void *argument);
+void KMotor_Task(void *argument);
+void KFlight_Task(void *argument);
 
 extern void MX_USB_DEVICE_Init(void);
 void MX_FREERTOS_Init(void); /* (MISRA C 2004 rule 8.1) */
@@ -102,6 +128,12 @@ void MX_FREERTOS_Init(void) {
   /* creation of AppTask */
   AppTaskHandle = osThreadNew(KApp_Task, NULL, &AppTask_attributes);
 
+  /* creation of MotorTask */
+  MotorTaskHandle = osThreadNew(KMotor_Task, NULL, &MotorTask_attributes);
+
+  /* creation of FlightTask */
+  FlightTaskHandle = osThreadNew(KFlight_Task, NULL, &FlightTask_attributes);
+
   /* USER CODE BEGIN RTOS_THREADS */
   /* add threads, ... */
   /* USER CODE END RTOS_THREADS */
@@ -130,6 +162,42 @@ __weak void KApp_Task(void *argument)
     osDelay(1);
   }
   /* USER CODE END KApp_Task */
+}
+
+/* USER CODE BEGIN Header_KMotor_Task */
+/**
+* @brief Function implementing the MotorTask thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_KMotor_Task */
+__weak void KMotor_Task(void *argument)
+{
+  /* USER CODE BEGIN KMotor_Task */
+  /* Infinite loop */
+  for(;;)
+  {
+    osDelay(1);
+  }
+  /* USER CODE END KMotor_Task */
+}
+
+/* USER CODE BEGIN Header_KFlight_Task */
+/**
+* @brief Function implementing the FlightTask thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_KFlight_Task */
+__weak void KFlight_Task(void *argument)
+{
+  /* USER CODE BEGIN KFlight_Task */
+  /* Infinite loop */
+  for(;;)
+  {
+    osDelay(1);
+  }
+  /* USER CODE END KFlight_Task */
 }
 
 /* Private application code --------------------------------------------------*/

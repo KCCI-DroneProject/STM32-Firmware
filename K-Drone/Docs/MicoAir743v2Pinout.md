@@ -18,7 +18,7 @@
 ## 출처
 | 자료 | 위치 | 내용 |
 | --- | --- | --- |
-| 그림 2장 | ArduPilot `libraries/AP_HAL_ChibiOS/hwdef/MicoAir743v2/`에서 복사 (`docs/images/`) | 커넥터별 신호 이름, 보드 크기 |
+| 그림 2장 | ArduPilot `libraries/AP_HAL_ChibiOS/hwdef/MicoAir743v2/`에서 복사 (`K-Drone/Docs/images/`) | 커넥터별 신호 이름, 보드 크기 |
 | 보드 정의 | 같은 폴더 `hwdef.dat` | 신호별 MCU 핀 번호 |
 | 설명 | 같은 폴더 `README.md` | UART 기본 용도, PWM 그룹, 배터리 측정 |
 
@@ -109,7 +109,7 @@ UART4, UART5는 윗면 왼쪽(위에서 아래로), UART1, UART6는 윗면 아�
 | UART1 | MAVLink2 | |
 | UART4 | MAVLink2 | |
 | UART5 | 사용자 | |
-| UART6 | RC 입력 (SBUS/CRSF) | 실크 표기는 SBUS/CRSF. ESP32 연결 후보 (`PendingSettings.md` 2번) |
+| UART6 | RC 입력 (SBUS/CRSF) | 실크 표기는 SBUS/CRSF. ESP32 연결 후보 (`PendingItems.md` 2번) |
 
 - 상대 장치와는 TX↔RX를 엇갈려 연결한다. (FC TX → 장치 RX, FC RX → 장치 TX)
 
@@ -229,7 +229,7 @@ UART4, UART5는 윗면 왼쪽(위에서 아래로), UART1, UART6는 윗면 아�
 | LED 빨강 / 초록 / 파랑 | PE3 / PE2 / PE4 | active-low (0 = 켜짐, `gpio set`으로 확인) |
 | 배터리 전압 | PC0 (ADC1_INP10) | ArduPilot 배율 21.12 |
 | 배터리 전류 | PC1 (ADC1_INP11) | ArduPilot 배율 40.2 A/V, ESC 커넥터 1의 Curr |
-| microSD | PC12 CK, PD2 CMD, PC8~PC11 D0~D3 | SDMMC1. DMA 제약은 `PendingSettings.md` 1번 |
+| microSD | PC12 CK, PD2 CMD, PC8~PC11 D0~D3 | SDMMC1. DMA 제약은 `PendingItems.md` 1번 |
 | Bluetooth | PE1 TX, PE0 RX | UART8 |
 | HSE 크리스털 | PH0, PH1 | 8MHz |
 

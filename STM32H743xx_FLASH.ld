@@ -241,7 +241,11 @@ SECTIONS
     . = ALIGN(8);
   } >DTCMRAM
 
-
+  /* DMA1이 접근할 수 있도록 모터 전송 버퍼를 AXI SRAM에 둔다. */
+  .motor_dma (NOLOAD) :
+  {
+    *(.motor_dma)
+  } >RAM
 
   /* Remove information from the standard libraries */
   /DISCARD/ :
