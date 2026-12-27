@@ -6,6 +6,8 @@
    인자가 잘못되면 false를 반환한다. 그러면 KCmd가 usage를 출력한다. */
 typedef bool (*KCmdHandler)(const char *args);
 
+typedef void (*KCmdRepeatHandler)(void);
+
 /* 직접 만들지 말고 K_COMMAND, K_COMMAND_GROUP을 쓴다. */
 typedef struct KCmdItem
 {
@@ -23,6 +25,12 @@ void KCmd_Printf(const char *format, ...) __attribute__((format(printf, 1, 2)));
 
 // 시스템 명령 처리 및 유틸리티
 void KCmd_ProcessChar(char c);
+/* 반복 출력을 처리한다. KCmd_ProcessChar()와 같은 태스크에서 주기적으로 호출한다. */
+void KCmd_Update(void);
+/* handler를 periodMs마다 호출한다. 이미 반복 중인 handler면 멈춘다. 터미널이 닫히면 모두 멈춘다.
+   K_CMD_REPEAT_COUNT개까지 함께 반복하고, 넘으면 켜지 않고 안내를 출력한다.
+   출력 전용이다. 모터 명령을 반복하면 PC가 멈춰도 모터가 계속 돌 수 있다. */
+void KCmd_ToggleRepeat(KCmdRepeatHandler handler, uint32_t periodMs);
 bool KCmd_NextInt(const char **args, int32_t min, int32_t max, int32_t *value);
 /* args에서 공백으로 구분된 단어 하나를 word에 복사하고 args를 그 뒤로 옮긴다.
    단어가 없거나 size - 1자보다 길면 false를 반환하고 args는 그대로 둔다. */

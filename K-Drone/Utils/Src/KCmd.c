@@ -1,18 +1,26 @@
 #include "KCmd.h"
 
 #include "KUsb.h"
+#include "main.h"
 
 #define K_CMD_ASCII_DELETE 0x7F
+
+typedef struct
+{
+    KCmdRepeatHandler handler; /* 빈 칸이면 NULL */
+    uint32_t periodMs;
+    uint32_t lastTick;
+} KCmdRepeat;
 
 /* 등록된 명령 목록. main() 전에만 바뀐다. */
 static KCmdItem *firstItem = NULL;
 static KCmdItem *lastItem = NULL;
 
-/* 아래 상태는 KCmd_ProcessChar()를 호출하는 태스크 하나만 쓴다. */
 static char line[K_CMD_LINE_SIZE];
 static uint8_t lineLength = 0;
 static bool lineOverflow = false;
 static bool lastWasCR = false;
+static KCmdRepeat repeats[K_CMD_REPEAT_COUNT];
 
 static const char *KCmd_NextToken(const char *p, char *token, uint8_t size)
 {
@@ -50,7 +58,6 @@ static void KCmd_Execute(const char *args)
     char group[K_CMD_TOKEN_SIZE];
     char name[K_CMD_TOKEN_SIZE];
     const bool hasGroup = KCmd_NextWord(&args, group, sizeof(group));
-    /* 한 단어만 입력하면 name은 ""이고, 이름을 비운 명령과 일치한다. 이름이 너무 길면 NULL이다. */
     const char *const rest = hasGroup ? KCmd_NextToken(args, name, sizeof(name)) : NULL;
 
     bool isKnownGroup = false;
@@ -150,6 +157,52 @@ void KCmd_ProcessChar(char c)
     {
         lineOverflow = true;
     }
+}
+
+void KCmd_Update(void)
+{
+    if (!KUsb_IsOpen())
+    {
+        memset(repeats, 0, sizeof(repeats));
+        return;
+    }
+
+    for (uint8_t i = 0; i < K_CMD_REPEAT_COUNT; ++i)
+    {
+        KCmdRepeat *const repeat = &repeats[i];
+        const uint32_t now = HAL_GetTick();
+        if (repeat->handler != NULL && now - repeat->lastTick >= repeat->periodMs)
+        {
+            repeat->lastTick = now;
+            repeat->handler();
+        }
+    }
+}
+
+void KCmd_ToggleRepeat(KCmdRepeatHandler handler, uint32_t periodMs)
+{
+    KCmdRepeat *empty = NULL;
+    for (uint8_t i = 0; i < K_CMD_REPEAT_COUNT; ++i)
+    {
+        if (repeats[i].handler == handler)
+        {
+            repeats[i].handler = NULL;
+            return;
+        }
+        if (empty == NULL && repeats[i].handler == NULL)
+        {
+            empty = &repeats[i];
+        }
+    }
+
+    if (empty == NULL)
+    {
+        KCmd_Printf("too many repeats (max %d)\r\n", K_CMD_REPEAT_COUNT);
+        return;
+    }
+    empty->handler = handler;
+    empty->periodMs = periodMs;
+    empty->lastTick = HAL_GetTick();
 }
 
 void KCmd_Printf(const char *format, ...)

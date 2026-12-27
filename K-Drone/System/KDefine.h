@@ -25,6 +25,9 @@
 #define K_CMD_TOKEN_SIZE  12 /* "-2147483648"까지 수용 */
 #define K_CMD_OUTPUT_SIZE 128
 
+/* 동시에 켤 수 있는 반복 출력 개수 */
+#define K_CMD_REPEAT_COUNT 4
+
 /* 긴 로그는 자르고, 버퍼가 가득 차면 누락된 줄 수만 센다. */
 #define K_LOG_BUFFER_SIZE    128
 #define K_LOG_BUFFER_LINES   64
