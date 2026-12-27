@@ -31,6 +31,7 @@ bool KCmd_NextWord(const char **args, char *word, uint8_t size);
 void KCmd_Register(KCmdItem *item);
 
 /* 명령을 정의하면서 등록까지 한다. 바로 뒤에 { 본문 }을 쓴다. 입력 형식은 "<Group> <Name> <Usage>"다.
+   Name을 비우면 "<Group>"만 입력했을 때 호출된다. 이때는 인자를 받을 수 없다.
    K_COMMAND_GROUP은 그룹 소개로, 그룹마다 한 번 쓴다. 둘 다 끝에 세미콜론을 붙이지 않는다.
    Release에서는 등록하지 않으므로 컴파일러가 쓰이지 않는 본문을 지운다. */
 #if K_DEBUG

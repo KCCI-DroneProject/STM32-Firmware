@@ -50,8 +50,8 @@ static void KCmd_Execute(const char *args)
     char group[K_CMD_TOKEN_SIZE];
     char name[K_CMD_TOKEN_SIZE];
     const bool hasGroup = KCmd_NextWord(&args, group, sizeof(group));
-    const bool hasName = hasGroup && KCmd_NextWord(&args, name, sizeof(name));
-    args += strspn(args, " ");
+    /* 한 단어만 입력하면 name은 ""이고, 이름을 비운 명령과 일치한다. 이름이 너무 길면 NULL이다. */
+    const char *const rest = hasGroup ? KCmd_NextToken(args, name, sizeof(name)) : NULL;
 
     bool isKnownGroup = false;
     for (const KCmdItem *item = firstItem; item != NULL; item = item->next)
@@ -61,9 +61,10 @@ static void KCmd_Execute(const char *args)
             continue;
         }
         isKnownGroup = true;
-        if (hasName && item->handler != NULL && strcasecmp(name, item->name) == 0)
+        if (rest != NULL && item->handler != NULL && strcasecmp(name, item->name) == 0)
         {
-            if (!item->handler(args))
+            const bool isValid = item->handler(rest + strspn(rest, " "));
+            if (!isValid)
             {
                 KCmd_PrintItem("usage: ", item);
             }
