@@ -3,6 +3,8 @@
 #include <math.h>
 #include <string.h>
 #include "FreeRTOS.h"
+#include "KControl.h"
+#include "KDefine.h"
 #include "KImu.h"
 #include "KImuFilter.h"
 #include "KLogger.h"
@@ -26,9 +28,13 @@
 static KImuData calibSum;
 static float gyroSquareSum[K_FLIGHT_AXIS_COUNT];
 static uint16_t calibCount;
+/* 보정 때 잡은 자이로 오프셋. 제어기에 넘길 각속도에서 뺀다. */
+static float gyroBias[K_FLIGHT_AXIS_COUNT];
 
 /* 비행 태스크가 매 주기 복사해 두고 다른 태스크가 KFlight_GetState로 읽는다. 임계 구역으로 보호한다. */
 static KFlightState sharedState;
+/* CLI가 정하고 비행 태스크가 읽는 스로틀(0~1). 임계 구역으로 보호한다. */
+static float sharedThrottle;
 
 static void KFlight_ResetCalibration(void)
 {
@@ -81,7 +87,11 @@ static bool KFlight_Calibrate(const KImuData *data)
         return false;
     }
 
+    gyroBias[0] = average.gyroX;
+    gyroBias[1] = average.gyroY;
+    gyroBias[2] = average.gyroZ;
     KAttitude_Reset(&average);
+    KControl_Reset();
     KImuFilter_Reset(K_FLIGHT_SAMPLE_HZ, K_FLIGHT_FILTER_HZ, &average);
     KLOG_INFO("attitude calibrated");
     return true;
@@ -104,6 +114,42 @@ static void KFlight_Update(KFlightState *state)
     KImuFilter_Apply(&data);
     KAttitude_Update(&data, K_FLIGHT_DT);
     KAttitude_GetEuler(&state->euler);
+
+    taskENTER_CRITICAL();
+    const float throttle = sharedThrottle;
+    taskEXIT_CRITICAL();
+    // 지금은 수평 유지만 목표로 한다. 조종 입력은 ESP32 UART를 붙일 때 받는다.
+    const KControlTarget target = {.throttle = throttle, .roll = 0.0f, .pitch = 0.0f, .yawRate = 0.0f};
+    const float rate[K_FLIGHT_AXIS_COUNT] = {
+        data.gyroX - gyroBias[0],
+        data.gyroY - gyroBias[1],
+        data.gyroZ - gyroBias[2],
+    };
+    float outputs[K_MOTOR_COUNT];
+    float axisOutputs[K_FLIGHT_AXIS_COUNT];
+    KControl_Update(&target, &state->euler, rate, K_FLIGHT_DT, outputs, axisOutputs);
+    for (uint8_t axis = 0; axis < K_FLIGHT_AXIS_COUNT; axis++)
+    {
+        state->axisOutputs[axis] =
+            (int16_t)lroundf(axisOutputs[axis] * (float)(K_MOTOR_MAX_THROTTLE - K_MOTOR_IDLE_THROTTLE));
+    }
+
+    state->throttle = throttle;
+    for (uint8_t motor = 0; motor < K_MOTOR_COUNT; motor++)
+    {
+        // 모터 출력 0~1을 아이들~최대 DShot 값으로 바꾼다. 스로틀 0이면 정지(0)다.
+        state->motorOutputs[motor] =
+            throttle <= 0.0f ? 0U
+                             : (uint16_t)lroundf(K_MOTOR_IDLE_THROTTLE +
+                                                 outputs[motor] * (float)(K_MOTOR_MAX_THROTTLE - K_MOTOR_IDLE_THROTTLE));
+    }
+}
+
+void KFlight_SetThrottle(const float throttle)
+{
+    taskENTER_CRITICAL();
+    sharedThrottle = fminf(fmaxf(throttle, 0.0f), 1.0f);
+    taskEXIT_CRITICAL();
 }
 
 void KFlight_GetState(KFlightState *state)
