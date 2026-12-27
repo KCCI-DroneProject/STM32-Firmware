@@ -1,0 +1,115 @@
+#include "KControl.h"
+
+#include <math.h>
+#include <string.h>
+
+#define K_CONTROL_AXIS_COUNT 3
+#define K_CONTROL_ROLL       0
+#define K_CONTROL_PITCH      1
+#define K_CONTROL_YAW        2
+
+/* 게인 초기값은 ArduPilot Copter 기본값이다. (ATC_ANG_RLL_P, ATC_RAT_RLL_P/I/D/IMAX, ATC_RAT_YAW_P/I)
+   각속도 PID 출력은 모터 출력(0~1) 단위다. 테더 시험에서 조정한다. */
+#define K_CONTROL_ANGLE_P     4.5f
+#define K_CONTROL_RP_P        0.135f
+#define K_CONTROL_RP_I        0.135f
+#define K_CONTROL_RP_D        0.0036f
+#define K_CONTROL_YAW_P       0.18f
+#define K_CONTROL_YAW_I       0.018f
+#define K_CONTROL_YAW_D       0.0f
+#define K_CONTROL_IMAX        0.5f
+/* D항은 미분이 노이즈를 키우므로 한 번 더 거른다. (ATC_RAT_RLL_FLTD 기본값) */
+#define K_CONTROL_D_FILTER_HZ 20.0f
+/* 각도 오차가 커도 이 각속도(약 200도/s) 이상은 요구하지 않는다. */
+#define K_CONTROL_MAX_RATE    3.5f
+/* ArduPilot처럼 축별 믹서 계수의 최댓값을 0.5로 맞춘다. 한 축 출력 1이 모터 출력 ±0.5가 된다. */
+#define K_CONTROL_MIX_SCALE   0.5f
+#define K_CONTROL_TWO_PI      6.28318531f
+
+typedef struct
+{
+    float kp;
+    float ki;
+    float kd;
+    float integral;
+    float lastError;
+    float derivative;
+    bool hasLastError;
+} KControlPid;
+
+static KControlPid pids[K_CONTROL_AXIS_COUNT];
+
+static float KControl_Clamp(const float value, const float min, const float max)
+{
+    return fminf(fmaxf(value, min), max);
+}
+
+static float KControl_UpdatePid(KControlPid *pid, const float error, const float dt)
+{
+    pid->integral = KControl_Clamp(pid->integral + pid->ki * error * dt, -K_CONTROL_IMAX, K_CONTROL_IMAX);
+    if (pid->hasLastError)
+    {
+        const float rawDerivative = (error - pid->lastError) / dt;
+        const float alpha = dt / (dt + 1.0f / (K_CONTROL_TWO_PI * K_CONTROL_D_FILTER_HZ));
+        pid->derivative += alpha * (rawDerivative - pid->derivative);
+    }
+    pid->lastError = error;
+    pid->hasLastError = true;
+    return pid->kp * error + pid->integral + pid->kd * pid->derivative;
+}
+
+void KControl_Reset(void)
+{
+    memset(pids, 0, sizeof(pids));
+    pids[K_CONTROL_ROLL].kp = K_CONTROL_RP_P;
+    pids[K_CONTROL_ROLL].ki = K_CONTROL_RP_I;
+    pids[K_CONTROL_ROLL].kd = K_CONTROL_RP_D;
+    pids[K_CONTROL_PITCH] = pids[K_CONTROL_ROLL];
+    pids[K_CONTROL_YAW].kp = K_CONTROL_YAW_P;
+    pids[K_CONTROL_YAW].ki = K_CONTROL_YAW_I;
+    pids[K_CONTROL_YAW].kd = K_CONTROL_YAW_D;
+}
+
+void KControl_Update(const KControlTarget *target, const KAttitudeEuler *euler, const float rate[3], const float dt,
+                     float outputs[K_MOTOR_COUNT], float axisOutputs[3])
+{
+    /* 축별 계수 (roll, pitch, yaw). 실제 배치: M1 뒤왼쪽 반시계, M2 앞왼쪽 시계, M3 뒤오른쪽 시계, M4 앞오른쪽 반시계.
+       roll +(오른쪽 내려감)는 왼쪽을, pitch +(기수 올라감)는 앞을, yaw +(시계)는 반시계 모터를 세게 돌려 만든다. */
+    static const float MIX[K_MOTOR_COUNT][K_CONTROL_AXIS_COUNT] = {
+        {+1.0f, -1.0f, +1.0f},
+        {+1.0f, +1.0f, -1.0f},
+        {-1.0f, -1.0f, -1.0f},
+        {-1.0f, +1.0f, +1.0f},
+    };
+
+    // 바닥에 있을 때 적분이 쌓이면 이륙하는 순간 기울어지므로 스로틀 0에서는 비운다.
+    if (target->throttle <= 0.0f)
+    {
+        KControl_Reset();
+        memset(outputs, 0, sizeof(float) * K_MOTOR_COUNT);
+        memset(axisOutputs, 0, sizeof(float) * K_CONTROL_AXIS_COUNT);
+        return;
+    }
+
+    // TODO: 오일러 각 오차를 기체 각속도 목표로 바로 쓴다, 큰 각도에서 축이 섞이면 쿼터니언 오차로 바꾼다
+    const float rateTarget[K_CONTROL_AXIS_COUNT] = {
+        KControl_Clamp(K_CONTROL_ANGLE_P * (target->roll - euler->roll), -K_CONTROL_MAX_RATE, K_CONTROL_MAX_RATE),
+        KControl_Clamp(K_CONTROL_ANGLE_P * (target->pitch - euler->pitch), -K_CONTROL_MAX_RATE, K_CONTROL_MAX_RATE),
+        target->yawRate,
+    };
+    for (uint8_t axis = 0; axis < K_CONTROL_AXIS_COUNT; axis++)
+    {
+        axisOutputs[axis] = K_CONTROL_MIX_SCALE * KControl_UpdatePid(&pids[axis], rateTarget[axis] - rate[axis], dt);
+    }
+
+    // TODO: 0~1을 넘는 출력은 자르기만 한다, 테더 시험 전에 자세를 우선하도록 스로틀을 낮추는 처리를 추가
+    for (uint8_t motor = 0; motor < K_MOTOR_COUNT; motor++)
+    {
+        float mixed = 0.0f;
+        for (uint8_t axis = 0; axis < K_CONTROL_AXIS_COUNT; axis++)
+        {
+            mixed += MIX[motor][axis] * axisOutputs[axis];
+        }
+        outputs[motor] = KControl_Clamp(target->throttle + mixed, 0.0f, 1.0f);
+    }
+}
