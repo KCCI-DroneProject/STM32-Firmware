@@ -48,7 +48,7 @@ target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
 # CONFIGURE_DEPENDS: 폴더 안에 파일을 추가·삭제하면 다음 빌드 때 자동으로 재구성된다.
 file(GLOB KDRONE_SOURCES CONFIGURE_DEPENDS
     K-Drone/App/Src/*.c
-    K-Drone/Command/Src/*.c
+    K-Drone/Commands/Src/*.c
     K-Drone/Drivers/Src/*.c
     K-Drone/Flight/Src/*.c
     K-Drone/Utils/Src/*.c
