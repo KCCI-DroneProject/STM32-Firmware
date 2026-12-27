@@ -131,6 +131,7 @@ int main(void)
   MX_SDMMC1_SD_Init();
   MX_USART6_UART_Init();
   MX_FATFS_Init();
+  MX_UART5_Init();
   /* USER CODE BEGIN 2 */
   if (!KApp_Init())
   {

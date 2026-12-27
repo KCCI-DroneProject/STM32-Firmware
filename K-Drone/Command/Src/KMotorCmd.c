@@ -99,13 +99,35 @@ K_COMMAND(motor, arm, "", "continuous bench test, remove propellers")
     return true;
 }
 
-K_COMMAND(motor, drive, "<" K_MOTOR_CMD_TEXT(K_MOTOR_IDLE_THROTTLE) "-2047>",
-          "refresh all every 100 ms, use " K_MOTOR_CMD_TEXT(K_MOTOR_IDLE_THROTTLE) " while preparing")
+K_COMMAND(motor, drive, "<all> | <M1> <M2> <M3> <M4>",
+          K_MOTOR_CMD_TEXT(K_MOTOR_IDLE_THROTTLE) "-2047, refresh every 100 ms, use "
+          K_MOTOR_CMD_TEXT(K_MOTOR_IDLE_THROTTLE) " while preparing")
 {
-    int32_t throttle;
+    uint16_t outputs[K_MOTOR_COUNT];
+    uint8_t count = 0;
+    while (count < K_MOTOR_COUNT && args[strspn(args, " ")] != '\0')
+    {
+        int32_t throttle;
+        if (!KCmd_NextInt(&args, K_MOTOR_IDLE_THROTTLE, K_MOTOR_MAX_THROTTLE, &throttle))
+        {
+            break;
+        }
+        outputs[count++] = (uint16_t)throttle;
+    }
     bool running;
-    if (!KCmd_NextInt(&args, K_MOTOR_IDLE_THROTTLE, K_MOTOR_MAX_THROTTLE, &throttle) ||
-        args[strspn(args, " ")] != '\0' || !KMotor_Drive((uint16_t)throttle, &running))
+    bool success = false;
+    if (args[strspn(args, " ")] == '\0')
+    {
+        if (count == 1)
+        {
+            success = KMotor_Drive(outputs[0], &running);
+        }
+        else if (count == K_MOTOR_COUNT)
+        {
+            success = KMotor_DriveOutputs(outputs, &running);
+        }
+    }
+    if (!success)
     {
         (void)KMotor_StopAll();
         KCmd_Printf("DShot300 rejected\r\n");

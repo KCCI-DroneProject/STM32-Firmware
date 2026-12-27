@@ -301,19 +301,35 @@ bool KMotor_Arm(void)
 
 bool KMotor_Drive(const uint16_t throttle, bool *const running)
 {
+    const uint16_t outputs[K_MOTOR_COUNT] = {throttle, throttle, throttle, throttle};
+    const bool success = KMotor_DriveOutputs(outputs, running);
+    return success;
+}
+
+bool KMotor_DriveOutputs(const uint16_t outputs[K_MOTOR_COUNT], bool *const running)
+{
     if (!KMotor_Lock())
     {
         return false;
     }
     const TickType_t now = xTaskGetTickCount();
     /* 늦게 도착한 갱신 명령으로 만료된 시동을 되살리지 않는다. */
-    if (!continuous || KMotor_LinkExpired(now) || running == NULL ||
-        throttle < K_MOTOR_IDLE_THROTTLE || throttle > K_MOTOR_MAX_THROTTLE ||
-        (state == MOTOR_READY && throttle != K_MOTOR_IDLE_THROTTLE))
+    if (!continuous || KMotor_LinkExpired(now) || running == NULL || outputs == NULL)
     {
         (void)KMotor_StopAllLocked();
         xSemaphoreGive(motorMutex);
         return false;
+    }
+    for (uint8_t i = 0; i < K_MOTOR_COUNT; ++i)
+    {
+        const uint16_t throttle = outputs[i];
+        if (throttle < K_MOTOR_IDLE_THROTTLE || throttle > K_MOTOR_MAX_THROTTLE ||
+            (state == MOTOR_READY && throttle != K_MOTOR_IDLE_THROTTLE))
+        {
+            (void)KMotor_StopAllLocked();
+            xSemaphoreGive(motorMutex);
+            return false;
+        }
     }
     lastCommand = now;
     *running = state == MOTOR_RUNNING;
@@ -322,9 +338,9 @@ bool KMotor_Drive(const uint16_t throttle, bool *const running)
         for (uint8_t i = 0; i < K_MOTOR_COUNT; ++i)
         {
             /* 연속 시험에서 개별 정지한 모터는 다음 갱신에도 정지 상태를 유지한다. */
-            if (requested[i] != 0U && requested[i] != throttle)
+            if (requested[i] != 0U && requested[i] != outputs[i])
             {
-                requested[i] = throttle;
+                requested[i] = outputs[i];
                 frameChanged = true;
             }
         }

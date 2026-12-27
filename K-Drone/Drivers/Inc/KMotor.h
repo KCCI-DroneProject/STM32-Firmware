@@ -24,4 +24,6 @@ bool KMotor_SetOutputs(const uint16_t outputs[K_MOTOR_COUNT], uint32_t durationM
 /* 연속 시험은 준비 중에도 주기적으로 갱신해야 한다. */
 bool KMotor_Arm(void);
 bool KMotor_Drive(uint16_t throttle, bool *running);
+/* M1~M4 순서로 갱신한다. 준비 중에는 모두 아이들 값만 허용하며 개별 정지는 유지된다. */
+bool KMotor_DriveOutputs(const uint16_t outputs[K_MOTOR_COUNT], bool *running);
 void KMotor_Task(void *argument);
