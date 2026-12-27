@@ -1,5 +1,6 @@
 #include "KCmd.h"
 
+#include <math.h>
 #include "KAttitude.h"
 #include "KImu.h"
 #include "KImuFilter.h"
@@ -9,6 +10,10 @@
 #define K_ATT_CMD_IMU         K_IMU_BMI270
 #define K_ATT_CMD_PERIOD_MS   1
 #define K_ATT_CMD_CALIB_COUNT 1000U
+#define K_ATT_CMD_AXIS_COUNT  3
+/* 보정 중 자이로 표준편차가 이보다 크면 움직인 것으로 보고 다시 모은다. (정지 때 BMI270은 4~5 mrad/s) */
+#define K_ATT_CMD_STILL_GYRO_STD 0.010f
+#define K_ATT_CMD_MILLI       1000.0f
 #define K_ATT_CMD_PRINT_MS    100U
 #define K_ATT_CMD_MS_PER_SEC  1000.0f
 #define K_ATT_CMD_SAMPLE_HZ   (K_ATT_CMD_MS_PER_SEC / K_ATT_CMD_PERIOD_MS)
@@ -19,6 +24,7 @@
 
 /* att stream 반복 상태. KCmd 반복 함수(KApp 태스크)에서만 쓴다. */
 static KImuData calibSum;
+static float gyroSquareSum[K_ATT_CMD_AXIS_COUNT];
 static uint16_t calibCount;
 static uint32_t lastUpdateTick;
 static uint32_t lastPrintTick;
@@ -34,10 +40,21 @@ static void KAttitudeCmd_Accumulate(KImuData *sum, const KImuData *data)
     sum->gyroZ += data->gyroZ;
 }
 
-/* 정지 상태 평균으로 자이로 오프셋과 처음 기울기를 잡는다. */
+static void KAttitudeCmd_ResetCalibration(void)
+{
+    memset(&calibSum, 0, sizeof(calibSum));
+    memset(gyroSquareSum, 0, sizeof(gyroSquareSum));
+    calibCount = 0;
+}
+
+/* 정지 상태 평균으로 자이로 오프셋과 처음 기울기를 잡는다.
+   보정 중에 기체를 만지면 오프셋이 틀어져 roll/pitch가 어긋나고 yaw가 계속 흐르므로, 자이로가 흔들렸으면 처음부터 다시 모은다. */
 static void KAttitudeCmd_Calibrate(const KImuData *data, const uint32_t now)
 {
     KAttitudeCmd_Accumulate(&calibSum, data);
+    gyroSquareSum[0] += data->gyroX * data->gyroX;
+    gyroSquareSum[1] += data->gyroY * data->gyroY;
+    gyroSquareSum[2] += data->gyroZ * data->gyroZ;
     calibCount++;
     if (calibCount < K_ATT_CMD_CALIB_COUNT)
     {
@@ -53,6 +70,22 @@ static void KAttitudeCmd_Calibrate(const KImuData *data, const uint32_t now)
         .gyroY = calibSum.gyroY / count,
         .gyroZ = calibSum.gyroZ / count,
     };
+
+    // 분산 = 제곱 평균 - 평균 제곱. 자이로는 0 근처라 float에서도 작은 분산이 남는다.
+    const float averageGyro[K_ATT_CMD_AXIS_COUNT] = {average.gyroX, average.gyroY, average.gyroZ};
+    float maxGyroStd = 0.0f;
+    for (uint8_t axis = 0; axis < K_ATT_CMD_AXIS_COUNT; axis++)
+    {
+        const float variance = gyroSquareSum[axis] / count - averageGyro[axis] * averageGyro[axis];
+        maxGyroStd = fmaxf(maxGyroStd, sqrtf(fmaxf(variance, 0.0f)));
+    }
+    if (maxGyroStd > K_ATT_CMD_STILL_GYRO_STD)
+    {
+        KCmd_Printf("att: moving (gyro std %d mrad/s), keep still\r\n", (int)(maxGyroStd * K_ATT_CMD_MILLI));
+        KAttitudeCmd_ResetCalibration();
+        return;
+    }
+
     KAttitude_Reset(&average);
     KImuFilter_Reset(K_ATT_CMD_SAMPLE_HZ, K_ATT_CMD_FILTER_HZ, &average);
     lastUpdateTick = now;
@@ -96,11 +129,10 @@ static void KAttitudeCmd_Update(void)
 
 K_COMMAND_GROUP(att, "attitude estimate (BMI270, 20Hz low-pass, Mahony)")
 
-K_RELEASE_COMMAND(att, stream, "", "start or stop: keep still 1s, then roll/pitch/yaw every 100ms")
+K_RELEASE_COMMAND(att, stream, "", "start or stop: keep still 1s (retry if moved), then roll/pitch/yaw every 100ms")
 {
     // 켜든 끄든 처음부터 다시 보정하도록 비운다.
-    memset(&calibSum, 0, sizeof(calibSum));
-    calibCount = 0;
+    KAttitudeCmd_ResetCalibration();
     failCount = 0;
     KCmd_ToggleRepeat(KAttitudeCmd_Update, K_ATT_CMD_PERIOD_MS);
     return true;
