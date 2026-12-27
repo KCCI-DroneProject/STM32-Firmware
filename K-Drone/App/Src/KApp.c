@@ -31,7 +31,14 @@ bool KApp_Init(void)
     {
         return false;
     }
-    KLOG_INFO("KCCI-Drone %s start", K_STM_VERSION);
+
+    static const char *const lines[] = {K_BANNER};
+    for (uint8_t i = 0; i < sizeof(lines) / sizeof(lines[0]); ++i)
+    {
+        KLOG_INFO("%s", lines[i]);
+    }
+    KLOG_INFO("  STM32 Firmware v%s", K_STM_VERSION);
+
     // TODO: IMU가 없어도 CLI로 원인을 보도록 계속 실행한다, 비행 제어를 붙이면 IMU 실패 시 시동을 막는다
     if (!KImu_Init())
     {
