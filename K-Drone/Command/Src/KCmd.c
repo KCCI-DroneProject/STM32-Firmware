@@ -8,6 +8,7 @@
 
 #include "KGpioCmd.h"
 #include "KImuCmd.h"
+#include "KMotorCmd.h"
 #include "KSysCmd.h"
 #include "KUsb.h"
 
@@ -24,6 +25,7 @@ static const KCmdGroupGetter GROUPS[] = {
     KSysCmd_Get,
     KImuCmd_Get,
     KGpioCmd_Get,
+    KMotorCmd_Get,
 };
 
 /* 아래 상태는 KCmd_ProcessChar()를 호출하는 태스크 하나만 쓴다. */

@@ -3,6 +3,7 @@
 #include "KDefine.h"
 #include "KImu.h"
 #include "KLogger.h"
+#include "KMotor.h"
 #include "KUsb.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -19,6 +20,13 @@ static void KApp_Update(void)
     {
         KCmd_ProcessChar((char)c);
     }
+    if (!KUsb_IsOpen())
+    {
+        (void)KMotor_Stop();
+    }
+#endif
+    KMotor_Update();
+#if K_DEBUG
     KLogger_Update();
 #endif
 }
@@ -36,6 +44,7 @@ bool KApp_Init(void)
 
 void KApp_DeInit(void)
 {
+    (void)KMotor_Stop();
     KLOG_INFO("KCCI-Drone stop");
 }
 
