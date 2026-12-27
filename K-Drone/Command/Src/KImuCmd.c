@@ -1,18 +1,15 @@
-#include "KImuCmd.h"
+#include "KCmd.h"
 
 #include <math.h>
 #include "KImu.h"
-#include "KUsb.h"
-#include "cmsis_os2.h"
+#include "main.h"
 
 /* 출력은 정수만 쓴다. (nano.specs printf는 float을 지원하지 않는다) */
-#define K_IMU_CMD_MILLI          1000.0f
-#define K_IMU_CMD_AXIS_COUNT     6
-#define K_IMU_CMD_STAT_WINDOW_MS 3000U
-#define K_IMU_CMD_STAT_PERIOD_MS 1U
-#define K_IMU_CMD_MS_PER_SECOND  1000U
-
-static const char *const NAMES[K_IMU_COUNT] = {"BMI088", "BMI270"};
+#define K_IMU_CMD_MILLI        1000.0f
+#define K_IMU_CMD_AXIS_COUNT   6
+#define K_IMU_STREAM_PERIOD_MS 100
+#define K_IMU_STAT_PERIOD_MS   1
+#define K_IMU_STAT_WINDOW_MS   3000U
 
 /* 평균과 분산을 한 번에 구한다. (Welford 방식: 합의 제곱을 쓰면 float에서 중력 9.8에 묻혀 작은 분산이 사라진다) */
 typedef struct
@@ -22,6 +19,12 @@ typedef struct
     float mean[K_IMU_CMD_AXIS_COUNT];
     float m2[K_IMU_CMD_AXIS_COUNT];
 } KImuCmdStat;
+
+static const char *const NAMES[K_IMU_COUNT] = {"BMI088", "BMI270"};
+
+/* imu stat 반복 출력 상태. KCmd 반복 함수(KApp 태스크)에서만 쓴다. */
+static KImuCmdStat stats[K_IMU_COUNT];
+static uint32_t statStartTick;
 
 static void KImuCmd_ToArray(const KImuData *data, float *values)
 {
@@ -55,25 +58,13 @@ static void KImuCmd_AddSample(KImuCmdStat *stat, const KImuData *data)
     }
 }
 
-static bool KImuCmd_Read(const char *args)
+static void KImuCmd_ResetStats(void)
 {
-    (void)args;
-    for (uint8_t id = 0; id < K_IMU_COUNT; id++)
-    {
-        KImuData data;
-        if (!KImu_Read((KImuId)id, &data))
-        {
-            KCmd_Printf("%s read fail\r\n", NAMES[id]);
-            continue;
-        }
-        float values[K_IMU_CMD_AXIS_COUNT];
-        KImuCmd_ToArray(&data, values);
-        KImuCmd_PrintMilli(NAMES[id], "now", values);
-    }
-    return true;
+    memset(stats, 0, sizeof(stats));
+    statStartTick = HAL_GetTick();
 }
 
-static void KImuCmd_PrintStats(const KImuCmdStat *stats)
+static void KImuCmd_PrintStats(void)
 {
     for (uint8_t id = 0; id < K_IMU_COUNT; id++)
     {
@@ -93,69 +84,64 @@ static void KImuCmd_PrintStats(const KImuCmdStat *stats)
     }
 }
 
-/* 키를 받거나 터미널이 닫히면 멈춘다. 받은 키는 명령 입력으로 넘기지 않고 버린다.
-   명령을 입력한 Enter가 \r\n으로 오면 \n이 남아 있으므로 줄바꿈 문자는 무시한다. */
-static bool KImuCmd_IsStopRequested(void)
+/* 두 IMU의 현재 값을 한 줄씩 출력한다. (imu read, imu stream) */
+static void KImuCmd_PrintNow(void)
 {
-    uint8_t c;
-    while (KUsb_Read(&c))
+    for (uint8_t id = 0; id < K_IMU_COUNT; id++)
     {
-        if (c != '\r' && c != '\n')
+        KImuData data;
+        if (!KImu_Read((KImuId)id, &data))
         {
-            return true;
+            KCmd_Printf("%s read fail\r\n", NAMES[id]);
+            continue;
         }
-    }
-    return !KUsb_IsOpen();
-}
-
-/* 두 IMU를 번갈아 읽어 3초마다 평균과 표준편차를 출력한다.
-   멈출 때까지 CLI와 로그 출력이 멈춘다. (로그는 버퍼에 쌓였다가 멈춘 뒤 나온다) */
-static bool KImuCmd_Stat(const char *args)
-{
-    (void)args;
-    const uint32_t windowTicks = K_IMU_CMD_STAT_WINDOW_MS * osKernelGetTickFreq() / K_IMU_CMD_MS_PER_SECOND;
-    KCmd_Printf("imu stat every 3s, press any key to stop\r\n");
-
-    while (true)
-    {
-        KImuCmdStat stats[K_IMU_COUNT] = {0};
-        const uint32_t startTick = osKernelGetTickCount();
-
-        while (osKernelGetTickCount() - startTick < windowTicks)
-        {
-            if (KImuCmd_IsStopRequested())
-            {
-                KCmd_Printf("imu stat stop\r\n");
-                return true;
-            }
-            for (uint8_t id = 0; id < K_IMU_COUNT; id++)
-            {
-                KImuData data;
-                if (KImu_Read((KImuId)id, &data))
-                {
-                    KImuCmd_AddSample(&stats[id], &data);
-                }
-                else
-                {
-                    stats[id].failCount++;
-                }
-            }
-            osDelay(K_IMU_CMD_STAT_PERIOD_MS);
-        }
-        KImuCmd_PrintStats(stats);
+        float values[K_IMU_CMD_AXIS_COUNT];
+        KImuCmd_ToArray(&data, values);
+        KImuCmd_PrintMilli(NAMES[id], "now", values);
     }
 }
 
-KCmdGroup KImuCmd_Get(void)
+/* 1ms마다 두 IMU를 읽어 모으고 3초마다 평균과 표준편차를 출력한다.
+   KApp 루프가 출력 때문에 밀리면 그만큼 샘플이 줄어든다. (n으로 확인) */
+static void KImuCmd_StatUpdate(void)
 {
-    static const KCmd commands[] = {
-        {"read", "", "print accel(mm/s^2), gyro(mrad/s) in body frame", KImuCmd_Read, NULL},
-        {"stat", "", "mean and std every 3s until a key is pressed", KImuCmd_Stat, NULL},
-    };
-    return (KCmdGroup){
-        .name = "imu",
-        .desc = "IMU sensors (BMI088, BMI270)",
-        .commands = commands,
-        .commandCount = K_CMD_COUNT(commands),
-    };
+    for (uint8_t id = 0; id < K_IMU_COUNT; id++)
+    {
+        KImuData data;
+        if (KImu_Read((KImuId)id, &data))
+        {
+            KImuCmd_AddSample(&stats[id], &data);
+        }
+        else
+        {
+            stats[id].failCount++;
+        }
+    }
+    if (HAL_GetTick() - statStartTick >= K_IMU_STAT_WINDOW_MS)
+    {
+        KImuCmd_PrintStats();
+        KImuCmd_ResetStats();
+    }
+}
+
+K_COMMAND_GROUP(imu, "IMU sensors (BMI088, BMI270)")
+
+K_COMMAND(imu, read, "", "print accel(mm/s^2), gyro(mrad/s) in body frame")
+{
+    KImuCmd_PrintNow();
+    return true;
+}
+
+K_COMMAND(imu, stream, "", "start or stop printing every 100ms")
+{
+    KCmd_ToggleRepeat(KImuCmd_PrintNow, K_IMU_STREAM_PERIOD_MS);
+    return true;
+}
+
+K_COMMAND(imu, stat, "", "start or stop mean and std every 3s")
+{
+    // 켜든 끄든 이전 값이 남지 않게 비운다.
+    KImuCmd_ResetStats();
+    KCmd_ToggleRepeat(KImuCmd_StatUpdate, K_IMU_STAT_PERIOD_MS);
+    return true;
 }

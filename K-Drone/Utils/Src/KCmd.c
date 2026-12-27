@@ -1,27 +1,26 @@
 #include "KCmd.h"
 
-#include "KDefine.h"
-#include "KGpioCmd.h"
-#include "KImuCmd.h"
-#include "KMotorCmd.h"
-#include "KSysCmd.h"
 #include "KUsb.h"
+#include "main.h"
 
 #define K_CMD_ASCII_DELETE 0x7F
 
-/* 명령 그룹 등록: K<이름>Cmd.c/.h를 만들고 여기에 한 줄 추가한다. */
-static const KCmdGroupGetter GROUPS[] = {
-    KSysCmd_Get,
-    KImuCmd_Get,
-    KGpioCmd_Get,
-    KMotorCmd_Get,
-};
+typedef struct
+{
+    KCmdRepeatHandler handler; /* 빈 칸이면 NULL */
+    uint32_t periodMs;
+    uint32_t lastTick;
+} KCmdRepeat;
 
-/* 아래 상태는 KCmd_ProcessChar()를 호출하는 태스크 하나만 쓴다. */
+/* 등록된 명령 목록. main() 전에만 바뀐다. */
+static KCmdItem *firstItem = NULL;
+static KCmdItem *lastItem = NULL;
+
 static char line[K_CMD_LINE_SIZE];
 static uint8_t lineLength = 0;
 static bool lineOverflow = false;
 static bool lastWasCR = false;
+static KCmdRepeat repeats[K_CMD_REPEAT_COUNT];
 
 static const char *KCmd_NextToken(const char *p, char *token, uint8_t size)
 {
@@ -48,86 +47,65 @@ static const char *KCmd_NextToken(const char *p, char *token, uint8_t size)
     return truncated ? NULL : p;
 }
 
-/* path: 이 명령까지 오는 그룹 이름 (예: "imu calib") */
-static void KCmd_PrintCommand(const char *prefix, const char *path, const KCmd *command)
+static void KCmd_PrintItem(const char *prefix, const KCmdItem *item)
 {
-    const char *const separator = command->usage[0] == '\0' ? "" : " ";
-    KCmd_Printf("%s%s %s%s%s - %s\r\n", prefix, path, command->name, separator, command->usage, command->desc);
-}
-
-static const KCmd *KCmd_Find(const KCmdGroup *group, const char *name)
-{
-    for (uint8_t i = 0; i < group->commandCount; ++i)
-    {
-        if (strcasecmp(name, group->commands[i].name) == 0)
-        {
-            return &group->commands[i];
-        }
-    }
-    return NULL;
-}
-
-/* 하위 그룹이 있으면 한 단계씩 내려가며 명령을 찾는다. 매번 토큰을 하나씩 쓰므로 반드시 끝난다. */
-static void KCmd_ExecuteGroup(KCmdGroup group, const char *args)
-{
-    /* 입력한 이름들만 이어 붙이므로 한 줄 길이를 넘지 않는다. */
-    char path[K_CMD_LINE_SIZE];
-    int pathLength = snprintf(path, sizeof(path), "%s", group.name);
-
-    while (1)
-    {
-        char token[K_CMD_TOKEN_SIZE];
-        const char *const next = KCmd_NextToken(args, token, sizeof(token));
-        const KCmd *const command = next == NULL ? NULL : KCmd_Find(&group, token);
-        if (command == NULL)
-        {
-            for (uint8_t i = 0; i < group.commandCount; ++i)
-            {
-                KCmd_PrintCommand("  ", path, &group.commands[i]);
-            }
-            return;
-        }
-
-        args = next;
-        if (command->subGroup == NULL)
-        {
-            while (*args == ' ')
-            {
-                ++args;
-            }
-            if (command->handler == NULL || !command->handler(args))
-            {
-                KCmd_PrintCommand("usage: ", path, command);
-            }
-            return;
-        }
-
-        pathLength += snprintf(path + pathLength, sizeof(path) - (size_t)pathLength, " %s", command->name);
-        group = command->subGroup();
-    }
+    const char *const separator = item->usage[0] == '\0' ? "" : " ";
+    KCmd_Printf("%s%s %s%s%s - %s\r\n", prefix, item->group, item->name, separator, item->usage, item->desc);
 }
 
 static void KCmd_Execute(const char *args)
 {
-    char token[K_CMD_TOKEN_SIZE];
-    const char *p = KCmd_NextToken(args, token, sizeof(token));
+    char group[K_CMD_TOKEN_SIZE];
+    char name[K_CMD_TOKEN_SIZE];
+    const bool hasGroup = KCmd_NextWord(&args, group, sizeof(group));
+    const char *const rest = hasGroup ? KCmd_NextToken(args, name, sizeof(name)) : NULL;
 
-    for (uint8_t i = 0; p != NULL && i < K_CMD_COUNT(GROUPS); ++i)
+    bool isKnownGroup = false;
+    for (const KCmdItem *item = firstItem; item != NULL; item = item->next)
     {
-        const KCmdGroup group = GROUPS[i]();
-        if (strcasecmp(token, group.name) == 0)
+        if (!hasGroup || strcasecmp(group, item->group) != 0)
         {
-            KCmd_ExecuteGroup(group, p);
+            continue;
+        }
+        isKnownGroup = true;
+        if (rest != NULL && item->handler != NULL && strcasecmp(name, item->name) == 0)
+        {
+            const bool isValid = item->handler(rest + strspn(rest, " "));
+            if (!isValid)
+            {
+                KCmd_PrintItem("usage: ", item);
+            }
             return;
         }
     }
 
-    KCmd_Printf("commands:\r\n");
-    for (uint8_t i = 0; i < K_CMD_COUNT(GROUPS); ++i)
+    /* 없는 명령이면 그 그룹의 명령을, 없는 그룹이면 그룹 목록을 보여준다. */
+    if (!isKnownGroup)
     {
-        const KCmdGroup group = GROUPS[i]();
-        KCmd_Printf("  %s <command> - %s\r\n", group.name, group.desc);
+        KCmd_Printf("commands:\r\n");
     }
+    for (const KCmdItem *item = firstItem; item != NULL; item = item->next)
+    {
+        const bool isGroupItem = item->handler == NULL;
+        const bool isListed = isKnownGroup ? !isGroupItem && strcasecmp(group, item->group) == 0 : isGroupItem;
+        if (isListed)
+        {
+            KCmd_PrintItem("  ", item);
+        }
+    }
+}
+
+void KCmd_Register(KCmdItem *item)
+{
+    if (firstItem == NULL)
+    {
+        firstItem = item;
+    }
+    else
+    {
+        lastItem->next = item;
+    }
+    lastItem = item;
 }
 
 void KCmd_ProcessChar(char c)
@@ -179,6 +157,52 @@ void KCmd_ProcessChar(char c)
     {
         lineOverflow = true;
     }
+}
+
+void KCmd_Update(void)
+{
+    if (!KUsb_IsOpen())
+    {
+        memset(repeats, 0, sizeof(repeats));
+        return;
+    }
+
+    for (uint8_t i = 0; i < K_CMD_REPEAT_COUNT; ++i)
+    {
+        KCmdRepeat *const repeat = &repeats[i];
+        const uint32_t now = HAL_GetTick();
+        if (repeat->handler != NULL && now - repeat->lastTick >= repeat->periodMs)
+        {
+            repeat->lastTick = now;
+            repeat->handler();
+        }
+    }
+}
+
+void KCmd_ToggleRepeat(KCmdRepeatHandler handler, uint32_t periodMs)
+{
+    KCmdRepeat *empty = NULL;
+    for (uint8_t i = 0; i < K_CMD_REPEAT_COUNT; ++i)
+    {
+        if (repeats[i].handler == handler)
+        {
+            repeats[i].handler = NULL;
+            return;
+        }
+        if (empty == NULL && repeats[i].handler == NULL)
+        {
+            empty = &repeats[i];
+        }
+    }
+
+    if (empty == NULL)
+    {
+        KCmd_Printf("too many repeats (max %d)\r\n", K_CMD_REPEAT_COUNT);
+        return;
+    }
+    empty->handler = handler;
+    empty->periodMs = periodMs;
+    empty->lastTick = HAL_GetTick();
 }
 
 void KCmd_Printf(const char *format, ...)

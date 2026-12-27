@@ -19,6 +19,7 @@ static void KApp_Update(void)
     {
         KCmd_ProcessChar((char)c);
     }
+    KCmd_Update();
     KLogger_Update();
 #endif
 }

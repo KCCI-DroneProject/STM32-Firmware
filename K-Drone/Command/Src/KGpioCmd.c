@@ -1,8 +1,9 @@
-#include "KGpioCmd.h"
+#include "KCmd.h"
 
 #include "main.h"
 
 #define K_GPIO_NAME_SIZE 12
+#define K_GPIO_PIN_COUNT ((uint8_t)(sizeof(PINS) / sizeof(PINS[0])))
 
 typedef struct
 {
@@ -40,7 +41,7 @@ static const KGpioPin *KGpioCmd_NextPin(const char **args)
         return NULL;
     }
 
-    for (uint8_t i = 0; i < K_CMD_COUNT(PINS); ++i)
+    for (uint8_t i = 0; i < K_GPIO_PIN_COUNT; ++i)
     {
         if (strcasecmp(name, PINS[i].name) == 0)
         {
@@ -55,10 +56,11 @@ static uint8_t KGpioCmd_ReadLevel(const KGpioPin *pin)
     return HAL_GPIO_ReadPin(pin->port, pin->pin) == GPIO_PIN_SET ? 1 : 0;
 }
 
-static bool KGpioCmd_List(const char *args)
+K_COMMAND_GROUP(gpio, "read GPIO pins and drive LED/buzzer")
+
+K_COMMAND(gpio, list, "", "print all pins: name, pin, direction, level")
 {
-    (void)args;
-    for (uint8_t i = 0; i < K_CMD_COUNT(PINS); ++i)
+    for (uint8_t i = 0; i < K_GPIO_PIN_COUNT; ++i)
     {
         const KGpioPin *const pin = &PINS[i];
         KCmd_Printf("  %-10s %-4s %-3s %u\r\n", pin->name, pin->label, pin->isOutput ? "out" : "in",
@@ -67,7 +69,7 @@ static bool KGpioCmd_List(const char *args)
     return true;
 }
 
-static bool KGpioCmd_Read(const char *args)
+K_COMMAND(gpio, read, "<name>", "print pin level (names: gpio list)")
 {
     const KGpioPin *const pin = KGpioCmd_NextPin(&args);
     if (pin == NULL)
@@ -79,7 +81,7 @@ static bool KGpioCmd_Read(const char *args)
     return true;
 }
 
-static bool KGpioCmd_Set(const char *args)
+K_COMMAND(gpio, set, "<name> <0|1>", "set output (led_r/g/b: 0=on, buzzer)")
 {
     const KGpioPin *const pin = KGpioCmd_NextPin(&args);
     if (pin == NULL || !pin->writable)
@@ -96,19 +98,4 @@ static bool KGpioCmd_Set(const char *args)
     HAL_GPIO_WritePin(pin->port, pin->pin, level == 1 ? GPIO_PIN_SET : GPIO_PIN_RESET);
     KCmd_Printf("%s=%u\r\n", pin->name, KGpioCmd_ReadLevel(pin));
     return true;
-}
-
-KCmdGroup KGpioCmd_Get(void)
-{
-    static const KCmd commands[] = {
-        {"list", "", "print all pins: name, pin, direction, level", KGpioCmd_List, NULL},
-        {"read", "<name>", "print pin level (names: gpio list)", KGpioCmd_Read, NULL},
-        {"set", "<name> <0|1>", "set output (led_r/g/b: 0=on, buzzer)", KGpioCmd_Set, NULL},
-    };
-    return (KCmdGroup){
-        .name = "gpio",
-        .desc = "read GPIO pins and drive LED/buzzer",
-        .commands = commands,
-        .commandCount = K_CMD_COUNT(commands),
-    };
 }
