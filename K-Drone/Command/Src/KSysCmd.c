@@ -7,7 +7,18 @@
 #include "cmsis_os2.h"
 #include "main.h"
 
-K_COMMAND_GROUP(sys, "system tick, log level and DFU")
+K_COMMAND_GROUP(sys, "version, tick, log level and DFU")
+
+K_RELEASE_COMMAND(sys, version, "", "print firmware version")
+{
+    static const char *const lines[] = {K_BANNER};
+    for (uint8_t i = 0; i < sizeof(lines) / sizeof(lines[0]); ++i)
+    {
+        KCmd_Printf("%s\r\n", lines[i]);
+    }
+    KCmd_Printf("  STM32 Firmware v%s\r\n", K_STM_VERSION);
+    return true;
+}
 
 K_RELEASE_COMMAND(sys, tick, "", "print uptime in ms")
 {
