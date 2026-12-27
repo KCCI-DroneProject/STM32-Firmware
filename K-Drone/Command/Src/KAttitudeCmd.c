@@ -2,6 +2,7 @@
 
 #include "KAttitude.h"
 #include "KImu.h"
+#include "KImuFilter.h"
 #include "main.h"
 
 /* 자세 추정에는 정지 노이즈가 가장 낮은 BMI270을 쓴다. (BMI088 자이로 std 8~11, BMI270 4 mrad/s) */
@@ -10,6 +11,9 @@
 #define K_ATT_CMD_CALIB_COUNT 1000U
 #define K_ATT_CMD_PRINT_MS    100U
 #define K_ATT_CMD_MS_PER_SEC  1000.0f
+#define K_ATT_CMD_SAMPLE_HZ   (K_ATT_CMD_MS_PER_SEC / K_ATT_CMD_PERIOD_MS)
+/* ArduPilot 기본값(INS_GYRO_FILTER, INS_ACCEL_FILTER). 모터 진동(100Hz 이상)을 1/25 이하로 줄이고 약 10ms 늦어진다. */
+#define K_ATT_CMD_FILTER_HZ   20.0f
 /* 출력은 정수만 쓴다. (nano.specs printf는 float을 지원하지 않는다) 0.01도 단위 */
 #define K_ATT_CMD_RAD_TO_CDEG 5729.578f
 
@@ -50,13 +54,15 @@ static void KAttitudeCmd_Calibrate(const KImuData *data, const uint32_t now)
         .gyroZ = calibSum.gyroZ / count,
     };
     KAttitude_Reset(&average);
+    KImuFilter_Reset(K_ATT_CMD_SAMPLE_HZ, K_ATT_CMD_FILTER_HZ, &average);
     lastUpdateTick = now;
     lastPrintTick = now;
     KCmd_Printf("att: calibrated, roll,pitch,yaw (0.01 deg)\r\n");
 }
 
-/* 1ms마다 자세를 갱신하고 100ms마다 출력한다. 처음 1초는 정지 보정에 쓴다.
-   TODO: KApp 루프가 출력 때문에 밀리면(최대 100ms) 그동안 자이로 한 샘플로 적분한다, 비행 태스크로 옮기면 해결된다 */
+/* 1ms마다 IMU를 20Hz 필터로 거른 뒤 자세를 갱신하고 100ms마다 출력한다. 처음 1초는 정지 보정에 쓴다.
+   TODO: KApp 루프가 밀리면(모터 구동 중 약 15%, 출력 때 최대 100ms) 필터는 1ms 간격으로 여기고 자이로는 한 샘플로 적분한다,
+   비행 태스크에서 일정한 주기로 읽으면 해결된다 */
 static void KAttitudeCmd_Update(void)
 {
     const uint32_t now = HAL_GetTick();
@@ -74,6 +80,7 @@ static void KAttitudeCmd_Update(void)
 
     const float dt = (float)(now - lastUpdateTick) / K_ATT_CMD_MS_PER_SEC;
     lastUpdateTick = now;
+    KImuFilter_Apply(&data);
     KAttitude_Update(&data, dt);
 
     if (now - lastPrintTick >= K_ATT_CMD_PRINT_MS)
@@ -87,7 +94,7 @@ static void KAttitudeCmd_Update(void)
     }
 }
 
-K_COMMAND_GROUP(att, "attitude estimate (BMI270, Mahony)")
+K_COMMAND_GROUP(att, "attitude estimate (BMI270, 20Hz low-pass, Mahony)")
 
 K_RELEASE_COMMAND(att, stream, "", "start or stop: keep still 1s, then roll/pitch/yaw every 100ms")
 {
