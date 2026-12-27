@@ -81,7 +81,7 @@ K_COMMAND(motor, set, "<1-4|all> <0|48-2047> [ms]",
 {
     if (!KMotorCmd_Run(args, false))
     {
-        (void)KMotor_StopAll(K_MOTOR_BENCH);
+        (void)KMotor_StopAll();
         return false;
     }
     return true;
@@ -89,9 +89,9 @@ K_COMMAND(motor, set, "<1-4|all> <0|48-2047> [ms]",
 
 K_COMMAND(motor, arm, "", "continuous bench test, remove propellers")
 {
-    if (*args != '\0' || !KMotor_Arm(K_MOTOR_BENCH))
+    if (*args != '\0' || !KMotor_Arm())
     {
-        (void)KMotor_StopAll(K_MOTOR_BENCH);
+        (void)KMotor_StopAll();
         KCmd_Printf("DShot300 rejected\r\n");
         return true;
     }
@@ -124,12 +124,12 @@ K_COMMAND(motor, drive, "<all> | <M1> <M2> <M3> <M4>",
         }
         else if (count == K_MOTOR_COUNT)
         {
-            success = KMotor_DriveOutputs(K_MOTOR_BENCH, outputs, &running);
+            success = KMotor_DriveOutputs(outputs, &running);
         }
     }
     if (!success)
     {
-        (void)KMotor_StopAll(K_MOTOR_BENCH);
+        (void)KMotor_StopAll();
         KCmd_Printf("DShot300 rejected\r\n");
         return true;
     }
@@ -144,7 +144,7 @@ K_COMMAND(motor, stop, "[1-4|all]", "stop selected motor or all by default")
         int32_t number;
         if (!KCmd_NextInt(&args, 1, K_MOTOR_COUNT, &number) || args[strspn(args, " ")] != '\0')
         {
-            (void)KMotor_StopAll(K_MOTOR_BENCH);
+            (void)KMotor_StopAll();
             return false;
         }
         if (KMotor_Stop((KMotorId)(number - 1)))
@@ -157,7 +157,7 @@ K_COMMAND(motor, stop, "[1-4|all]", "stop selected motor or all by default")
         }
         return true;
     }
-    const bool stopped = KMotor_StopAll(K_MOTOR_BENCH);
+    const bool stopped = KMotor_StopAll();
     KCmd_Printf(stopped ? "DShot300 output off\r\n" : "DShot300 stop failed\r\n");
     return true;
 }
