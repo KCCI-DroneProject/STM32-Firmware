@@ -1,0 +1,100 @@
+#include "KCmd.h"
+
+#include "KAttitude.h"
+#include "KImu.h"
+#include "main.h"
+
+/* 자세 추정에는 정지 노이즈가 가장 낮은 BMI270을 쓴다. (BMI088 자이로 std 8~11, BMI270 4 mrad/s) */
+#define K_ATT_CMD_IMU         K_IMU_BMI270
+#define K_ATT_CMD_PERIOD_MS   1
+#define K_ATT_CMD_CALIB_COUNT 1000U
+#define K_ATT_CMD_PRINT_MS    100U
+#define K_ATT_CMD_MS_PER_SEC  1000.0f
+/* 출력은 정수만 쓴다. (nano.specs printf는 float을 지원하지 않는다) 0.01도 단위 */
+#define K_ATT_CMD_RAD_TO_CDEG 5729.578f
+
+/* att stream 반복 상태. KCmd 반복 함수(KApp 태스크)에서만 쓴다. */
+static KImuData calibSum;
+static uint16_t calibCount;
+static uint32_t lastUpdateTick;
+static uint32_t lastPrintTick;
+static uint32_t failCount;
+
+static void KAttitudeCmd_Accumulate(KImuData *sum, const KImuData *data)
+{
+    sum->accX += data->accX;
+    sum->accY += data->accY;
+    sum->accZ += data->accZ;
+    sum->gyroX += data->gyroX;
+    sum->gyroY += data->gyroY;
+    sum->gyroZ += data->gyroZ;
+}
+
+/* 정지 상태 평균으로 자이로 오프셋과 처음 기울기를 잡는다. */
+static void KAttitudeCmd_Calibrate(const KImuData *data, const uint32_t now)
+{
+    KAttitudeCmd_Accumulate(&calibSum, data);
+    calibCount++;
+    if (calibCount < K_ATT_CMD_CALIB_COUNT)
+    {
+        return;
+    }
+
+    const float count = (float)K_ATT_CMD_CALIB_COUNT;
+    const KImuData average = {
+        .accX = calibSum.accX / count,
+        .accY = calibSum.accY / count,
+        .accZ = calibSum.accZ / count,
+        .gyroX = calibSum.gyroX / count,
+        .gyroY = calibSum.gyroY / count,
+        .gyroZ = calibSum.gyroZ / count,
+    };
+    KAttitude_Reset(&average);
+    lastUpdateTick = now;
+    lastPrintTick = now;
+    KCmd_Printf("att: calibrated, roll,pitch,yaw (0.01 deg)\r\n");
+}
+
+/* 1ms마다 자세를 갱신하고 100ms마다 출력한다. 처음 1초는 정지 보정에 쓴다.
+   TODO: KApp 루프가 출력 때문에 밀리면(최대 100ms) 그동안 자이로 한 샘플로 적분한다, 비행 태스크로 옮기면 해결된다 */
+static void KAttitudeCmd_Update(void)
+{
+    const uint32_t now = HAL_GetTick();
+    KImuData data;
+    if (!KImu_Read(K_ATT_CMD_IMU, &data))
+    {
+        failCount++;
+        return;
+    }
+    if (calibCount < K_ATT_CMD_CALIB_COUNT)
+    {
+        KAttitudeCmd_Calibrate(&data, now);
+        return;
+    }
+
+    const float dt = (float)(now - lastUpdateTick) / K_ATT_CMD_MS_PER_SEC;
+    lastUpdateTick = now;
+    KAttitude_Update(&data, dt);
+
+    if (now - lastPrintTick >= K_ATT_CMD_PRINT_MS)
+    {
+        lastPrintTick = now;
+        KAttitudeEuler euler;
+        KAttitude_GetEuler(&euler);
+        KCmd_Printf("ATT,%d,%d,%d,fail=%lu\r\n", (int)(euler.roll * K_ATT_CMD_RAD_TO_CDEG),
+                    (int)(euler.pitch * K_ATT_CMD_RAD_TO_CDEG), (int)(euler.yaw * K_ATT_CMD_RAD_TO_CDEG),
+                    (unsigned long)failCount);
+    }
+}
+
+K_COMMAND_GROUP(att, "attitude estimate (BMI270, Mahony)")
+
+K_COMMAND(att, stream, "", "start or stop: keep still 1s, then roll/pitch/yaw every 100ms")
+{
+    // 켜든 끄든 처음부터 다시 보정하도록 비운다.
+    memset(&calibSum, 0, sizeof(calibSum));
+    calibCount = 0;
+    failCount = 0;
+    KCmd_ToggleRepeat(KAttitudeCmd_Update, K_ATT_CMD_PERIOD_MS);
+    return true;
+}
