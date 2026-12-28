@@ -20,4 +20,11 @@ void KAttitude_Reset(const KImuData *stillAverage);
 /* 자이로를 적분하고 가속도로 기울기를 보정한다. (Mahony 필터) dt는 직전 호출부터 지난 시간(s)이다. */
 void KAttitude_Update(const KImuData *imu, float dt);
 
+/* 기체(프레임) 자세를 돌려준다. 보드 자세에 수평 보정을 곱한 값이다. */
 void KAttitude_GetQuat(KAttitudeQuat *quat);
+
+/* 수평 보정(기체 좌표 → 보드 좌표)을 바꾼다. 부팅 때는 KLevelTrim.h 값을 쓴다. */
+void KAttitude_SetTrim(const KAttitudeQuat *trim);
+
+/* 보드 좌표 벡터(자이로 각속도 등)를 기체 좌표로 돌린다. */
+void KAttitude_RotateToVehicle(float vector[3]);

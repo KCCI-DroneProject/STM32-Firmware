@@ -35,6 +35,10 @@ void KFlight_SetThrottle(float throttle);
 void KFlight_RequestArm(void);
 void KFlight_RequestDisarm(void);
 
+/* 수평 보정을 요청한다. 해제 상태에서 1초 동안 가속도를 모아 지금 바닥을 수평으로 잡는다.
+   결과는 "LEVEL,w,x,y,z,angle=" 로그(쿼터니언 × 1000000, 각 0.01도)로 남기고 재부팅 전까지 적용한다. */
+void KFlight_RequestLevel(void);
+
 /* ARMING 또는 ARMED이면 true. CLI 모터 시험을 막는 데 쓴다. */
 bool KFlight_IsArmed(void);
 

@@ -68,6 +68,18 @@ K_RELEASE_COMMAND(ctrl, disarm, "", "stop motors and disarm")
     return true;
 }
 
+// 모터를 돌리지 않으므로 Release에도 둔다.
+K_RELEASE_COMMAND(ctrl, level, "", "measure level trim for 1 s, disarmed and still on a level surface")
+{
+    if (args[strspn(args, " ")] != '\0')
+    {
+        return false;
+    }
+    KFlight_RequestLevel();
+    KCmd_Printf("ctrl: level requested\r\n");
+    return true;
+}
+
 K_RELEASE_COMMAND(ctrl, stream, "",
                   "start or stop arm state, M1-M4, axis outputs R/P/Y (DShot), quaternion (x10000) every 100ms")
 {

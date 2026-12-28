@@ -17,6 +17,7 @@ typedef struct
 {
     KArmState state;
     bool calibrated;
+    bool leveling;          // 수평 보정을 재는 중
     uint16_t imuFailStreak; // 연속 IMU 읽기 실패 횟수
     KAttitudeQuat attitude;
     float throttle;          // 0~1
