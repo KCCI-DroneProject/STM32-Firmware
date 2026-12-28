@@ -6,12 +6,9 @@
 #include "KLogger.h"
 #include "KMotor.h"
 #include "KUsb.h"
-#include "FreeRTOS.h"
-#include "task.h"
 #include "usb_device.h"
 
-// CLI·로그 출력은 USB 전송 타임아웃까지 지연될 수 있어 비행 제어는 별도 태스크에 둔다.
-static void KApp_Update(void)
+void KApp_Update(void)
 {
     /* TODO: 시험을 위해 Release에서도 터미널 입력을 처리한다, 배포 전에 다시 제한한다. */
     uint8_t c;
@@ -54,20 +51,4 @@ void KApp_DeInit(void)
     (void)KMotor_StopAll();
     (void)KDShot_DeInit();
     KLOG_INFO("KCCI-Drone stop");
-}
-
-void KApp_Task(void *argument)
-{
-    (void)argument;
-
-    // CubeMX는 USB 초기화를 weak KApp_Task 안에 생성하므로, 그 태스크를 대체하는 여기서 호출한다.
-    KUsb_Init();
-
-    TickType_t lastWakeTick = xTaskGetTickCount();
-
-    while (1)
-    {
-        KApp_Update();
-        xTaskDelayUntil(&lastWakeTick, pdMS_TO_TICKS(KAPP_PERIOD_MS));
-    }
 }
