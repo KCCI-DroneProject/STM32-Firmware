@@ -24,8 +24,8 @@
 #define K_FLIGHT_STILL_GYRO_STD 0.010f
 #define K_FLIGHT_MILLI          1000.0f
 #define K_FLIGHT_PERCENT        100.0f
-// TODO: 제자리 비행 스로틀을 모르므로 ArduPilot 기본값(MOT_THST_HOVER 35%)의 절반으로 둔다, 테더 시험에서 재면 그 절반으로 바꾼다
-#define K_FLIGHT_TAKEOFF_THROTTLE_PERCENT 18.0f
+/* 제자리 비행 스로틀의 이 비율을 넘어야 이륙으로 본다. (ArduPilot get_non_takeoff_throttle) */
+#define K_FLIGHT_TAKEOFF_HOVER_RATIO 0.5f
 /* 수평 보정이 이보다 크면 바닥이 기울었거나 보드가 잘못 붙은 것으로 보고 거부한다. (ArduPilot 수평 보정 한계 10도) */
 #define K_FLIGHT_MAX_TRIM_DEG   10.0f
 #define K_FLIGHT_CENTI          100.0f
@@ -248,7 +248,7 @@ static bool KFlight_Compute(KFlightState *state, const float throttle, const boo
     {
         state->flying = false;
     }
-    else if (throttle >= K_FLIGHT_TAKEOFF_THROTTLE_PERCENT / K_FLIGHT_PERCENT)
+    else if (throttle >= K_ATT_CONTROL_HOVER_THROTTLE * K_FLIGHT_TAKEOFF_HOVER_RATIO)
     {
         state->flying = true;
     }
@@ -265,7 +265,7 @@ static bool KFlight_Compute(KFlightState *state, const float throttle, const boo
     KAttitude_RotateToVehicle(rate);
     float outputs[K_MOTOR_COUNT];
     float axisOutputs[K_FLIGHT_AXIS_COUNT];
-    KAttitudeControl_Update(&target, &state->attitude, rate, K_FLIGHT_DT, outputs, axisOutputs);
+    state->limits = KAttitudeControl_Update(&target, &state->attitude, rate, K_FLIGHT_DT, outputs, axisOutputs);
     for (uint8_t axis = 0; axis < K_FLIGHT_AXIS_COUNT; axis++)
     {
         state->axisOutputs[axis] =

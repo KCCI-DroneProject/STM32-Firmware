@@ -22,8 +22,11 @@ static void KControlCmd_Print(void)
     }
     // R, P, Y: 축별로 모터에 더한 값(DShot). R은 왼쪽(M1, M2), P는 앞(M2, M4), Y는 반시계 모터(M1, M4)에 더하고 반대쪽에서 뺀다.
     // arm: 0 해제, 1 ESC 준비(아이들), 2 시동 (모터로 출력 중). fly: 1이면 이륙했다고 보고 적분한다
-    KCmd_Printf("CTRL,arm=%u,fly=%u,thr=%d,M1=%u,M2=%u,M3=%u,M4=%u,R=%d,P=%d,Y=%d,qw=%ld,qx=%ld,qy=%ld,qz=%ld\r\n",
-                (unsigned)state.armState, (unsigned)state.flying, (int)lroundf(state.throttle * K_CONTROL_CMD_PERCENT),
+    // lim: 출력 한계에 걸린 축 (roll 1, pitch 2, yaw 4를 더한 값). 이 축은 적분이 커지지 않는다
+    KCmd_Printf("CTRL,arm=%u,fly=%u,lim=%u,thr=%d,M1=%u,M2=%u,M3=%u,M4=%u,R=%d,P=%d,Y=%d,qw=%ld,qx=%ld,qy=%ld,"
+                "qz=%ld\r\n",
+                (unsigned)state.armState, (unsigned)state.flying, (unsigned)state.limits,
+                (int)lroundf(state.throttle * K_CONTROL_CMD_PERCENT),
                 state.motorOutputs[K_MOTOR_1], state.motorOutputs[K_MOTOR_2], state.motorOutputs[K_MOTOR_3],
                 state.motorOutputs[K_MOTOR_4], state.axisOutputs[0], state.axisOutputs[1], state.axisOutputs[2],
                 lroundf(state.attitude.w * K_CONTROL_CMD_QUAT_SCALE), lroundf(state.attitude.x * K_CONTROL_CMD_QUAT_SCALE),
