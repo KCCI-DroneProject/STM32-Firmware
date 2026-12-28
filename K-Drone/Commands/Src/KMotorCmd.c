@@ -1,13 +1,29 @@
 #include "KCmd.h"
 
 #include "KDefine.h"
+#include "KFlight.h"
 #include "KMotor.h"
 
 #define K_MOTOR_CMD_STRINGIFY(value) #value
 #define K_MOTOR_CMD_TEXT(value) K_MOTOR_CMD_STRINGIFY(value)
 
+/* 비행 시동 중에는 시험 명령을 거부한다. 모터를 멈추지 않고 거부만 한다. (motor stop은 비상 정지로 그대로 쓴다) */
+static bool KMotorCmd_IsFlightArmed(void)
+{
+    const bool armed = KFlight_IsArmed();
+    if (armed)
+    {
+        KCmd_Printf("DShot300 rejected (flight armed, use ctrl disarm)\r\n");
+    }
+    return armed;
+}
+
 static bool KMotorCmd_Run(const char *args, const bool test)
 {
+    if (KMotorCmd_IsFlightArmed())
+    {
+        return true;
+    }
     int32_t motorNumber = 0;
     if (!KCmd_NextInt(&args, 1, K_MOTOR_COUNT, &motorNumber))
     {
@@ -89,6 +105,10 @@ K_COMMAND(motor, set, "<1-4|all> <0|48-2047> [ms]",
 
 K_COMMAND(motor, arm, "", "continuous bench test, remove propellers")
 {
+    if (KMotorCmd_IsFlightArmed())
+    {
+        return true;
+    }
     if (*args != '\0' || !KMotor_Arm())
     {
         (void)KMotor_StopAll();
@@ -103,6 +123,10 @@ K_COMMAND(motor, drive, "<all> | <M1> <M2> <M3> <M4>",
           K_MOTOR_CMD_TEXT(K_MOTOR_IDLE_THROTTLE) "-2047, refresh every 100 ms, use "
           K_MOTOR_CMD_TEXT(K_MOTOR_IDLE_THROTTLE) " while preparing")
 {
+    if (KMotorCmd_IsFlightArmed())
+    {
+        return true;
+    }
     uint16_t outputs[K_MOTOR_COUNT];
     uint8_t count = 0;
     while (count < K_MOTOR_COUNT && args[strspn(args, " ")] != '\0')

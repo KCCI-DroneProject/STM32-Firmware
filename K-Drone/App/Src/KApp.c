@@ -36,7 +36,7 @@ bool KApp_Init(void)
     }
     KLOG_INFO("  STM32 Firmware v%s", K_STM_VERSION);
 
-    // TODO: IMU가 없어도 CLI로 원인을 보도록 계속 실행한다, 비행 제어를 붙이면 IMU 실패 시 시동을 막는다
+    // IMU가 없어도 CLI로 원인을 보도록 계속 실행한다. 시동은 KArming이 막는다. (정지 보정 전, IMU 읽기 실패)
     if (!KImu_Init())
     {
         KLOG_ERROR("IMU init fail");
