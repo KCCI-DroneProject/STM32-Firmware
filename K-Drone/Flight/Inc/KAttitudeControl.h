@@ -12,6 +12,7 @@ typedef struct
     float throttle; // 0~1
     KAttitudeQuat attitude;
     float yawRate;
+    bool integrate; // false면 적분을 0으로 둔다. 바닥에 있는 동안 쌓이지 않게 이륙 전에는 false로 준다
 } KAttitudeControlTarget;
 
 /* 적분값을 비운다. */
