@@ -48,9 +48,13 @@ static bool KBoot_IsAppIntact(void)
         return false;
     }
 
+    /* 같은 코드를 수십만 번 반복하므로 느린 Flash 대신 캐시에서 실행한다. */
+    SCB_EnableICache();
     /* 빌드할 때와 똑같이 CRC가 저장된 4바이트는 건너뛴다. (scripts/fill_app_info.py) */
     uint32_t crc = KBoot_UpdateCrc(K_CRC32_INITIAL, app, crcOffset);
     crc = KBoot_UpdateCrc(crc, app + afterCrcOffset, info->size - afterCrcOffset);
+    /* 앱은 리셋 직후처럼 캐시가 꺼진 상태에서 시작해야 한다. */
+    SCB_DisableICache();
     return ~crc == info->crc;
 }
 
@@ -75,7 +79,7 @@ void KBoot_JumpToApp(void)
     const uint32_t stackPointer = vectorTable[0];
     const uint32_t entryPoint = vectorTable[1];
 
-    /* 부트로더는 인터럽트, PLL, 캐시를 켜지 않으므로 따로 끌 것이 없다. */
+    /* 인터럽트와 PLL은 켜지 않고 캐시는 CRC 계산 뒤에 껐으므로, 여기서 따로 끌 것이 없다. */
     SCB->VTOR = K_APP_ADDRESS;
     __DSB();
     __ISB();
