@@ -44,6 +44,8 @@ bool KApp_Init(void)
     {
         KLOG_ERROR("IMU init fail");
     }
+    // FreeRTOS 객체를 만든 뒤에는 스케줄러 시작까지 HAL_Delay를 쓸 수 없으므로 마지막에 만든다.
+    KMotor_Init();
     return true;
 }
 
