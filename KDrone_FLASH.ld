@@ -82,6 +82,15 @@ SECTIONS
     . = ALIGN(4);
   } >FLASH
 
+  /* 부트로더가 정해진 주소에서 읽는 앱 정보. 벡터 테이블 바로 뒤에 둔다. */
+  .app_info :
+  {
+    KEEP(*(.app_info))
+  } >FLASH
+  /* K-Drone/System/KAppInfo.h의 K_APP_INFO_ADDRESS, KAppInfo 크기와 같아야 한다. */
+  ASSERT(ADDR(.app_info) == 0x08040298, "app info address does not match KAppInfo.h")
+  ASSERT(SIZEOF(.app_info) == 24, "app info is missing or has a wrong size")
+
   /* The program code and other data goes into FLASH */
   .text :
   {

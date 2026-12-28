@@ -27,7 +27,8 @@ function(kboot_add_program name)
     set(SECTIONS_SCRIPT "${LINKER_DIR}/KSections.ld")
 
     add_executable(${name} ${ARGN} ${COMMON_SOURCES})
-    target_include_directories(${name} PRIVATE Common)
+    # K-Drone/System: 앱과 함께 쓰는 KAppInfo.h
+    target_include_directories(${name} PRIVATE Common ${FIRMWARE_DIR}/K-Drone/System)
     target_include_directories(${name} SYSTEM PRIVATE
         ${FIRMWARE_DIR}/Drivers/CMSIS/Include
         ${FIRMWARE_DIR}/Drivers/CMSIS/Device/ST/STM32H7xx/Include

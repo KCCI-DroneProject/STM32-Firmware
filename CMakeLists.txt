@@ -41,6 +41,15 @@ add_subdirectory(cmake/stm32cubemx)
 string(REPLACE "STM32H743xx_FLASH.ld" "KDrone_FLASH.ld" CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS}")
 set_property(TARGET ${CMAKE_PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/KDrone_FLASH.ld")
 
+# 링크가 끝난 뒤 부트로더가 검사할 앱 크기와 CRC32를 elf에 채운다.
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(APP_INFO_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/scripts/fill_app_info.py")
+set_property(TARGET ${CMAKE_PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS "${APP_INFO_SCRIPT}")
+add_custom_command(TARGET ${CMAKE_PROJECT_NAME} POST_BUILD
+    COMMAND Python3::Interpreter "${APP_INFO_SCRIPT}" "$<TARGET_FILE:${CMAKE_PROJECT_NAME}>"
+    VERBATIM
+)
+
 # Link directories setup
 target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined library search paths

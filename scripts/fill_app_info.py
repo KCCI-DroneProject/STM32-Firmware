@@ -1,0 +1,79 @@
+"""빌드된 앱(.elf)의 .app_info에 앱 크기와 CRC32를 채운다. CMake가 링크 직후 실행한다.
+
+사용법: python fill_app_info.py <앱.elf>
+"""
+
+import struct
+import sys
+import zlib
+
+PT_LOAD = 1
+ERASED_BYTE = b"\xff"  # 지워진 Flash의 값. 구간 사이의 빈 곳은 보드에서도 이 값으로 읽힌다.
+
+# K-Drone/System/KAppInfo.h의 KAppInfo와 같아야 한다.
+APP_INFO_SIZE = 24
+SIZE_OFFSET = 0
+CRC_OFFSET = 4
+
+
+def read_flash_image(elf):
+    """보드의 Flash에 써질 내용을 (시작 주소, 바이트열)로 돌려준다."""
+    header_offset = struct.unpack_from("<I", elf, 28)[0]
+    entry_size, count = struct.unpack_from("<HH", elf, 42)
+
+    segments = []
+    for i in range(count):
+        kind, offset, _, address, file_size = struct.unpack_from("<5I", elf, header_offset + i * entry_size)
+        # 파일에 내용이 없는 구간(.bss 등)은 Flash에 써지지 않는다.
+        if kind == PT_LOAD and file_size > 0:
+            segments.append((address, elf[offset : offset + file_size]))
+    segments.sort()
+
+    start = segments[0][0]
+    image = bytearray()
+    for address, data in segments:
+        image += ERASED_BYTE * (address - start - len(image))
+        image += data
+    return start, image
+
+
+def find_section(elf, name):
+    """섹션의 (주소, 파일 안 위치, 크기)를 돌려준다."""
+    header_offset = struct.unpack_from("<I", elf, 32)[0]
+    entry_size, count, names_index = struct.unpack_from("<HHH", elf, 46)
+    sections = [struct.unpack_from("<6I", elf, header_offset + i * entry_size) for i in range(count)]
+
+    names_offset = sections[names_index][4]
+    for name_offset, _, _, address, offset, size in sections:
+        begin = names_offset + name_offset
+        if elf[begin : elf.index(b"\0", begin)] == name:
+            return address, offset, size
+    sys.exit(f"fill_app_info: {name.decode()} section not found")
+
+
+def main():
+    path = sys.argv[1]
+    with open(path, "rb") as file:
+        elf = bytearray(file.read())
+    if elf[:6] != b"\x7fELF\x01\x01":
+        sys.exit(f"fill_app_info: {path} is not a 32-bit little-endian ELF file")
+
+    start, image = read_flash_image(elf)
+    info_address, info_file_offset, info_size = find_section(elf, b".app_info")
+    if info_size != APP_INFO_SIZE:
+        sys.exit(f"fill_app_info: .app_info is {info_size} bytes, expected {APP_INFO_SIZE}")
+
+    # 크기도 CRC로 보호하므로 먼저 채운다. CRC 자신은 계산에서 뺀다.
+    info = info_address - start
+    struct.pack_into("<I", image, info + SIZE_OFFSET, len(image))
+    crc = zlib.crc32(image[: info + CRC_OFFSET])
+    crc = zlib.crc32(image[info + CRC_OFFSET + 4 :], crc)
+
+    struct.pack_into("<I", elf, info_file_offset + SIZE_OFFSET, len(image))
+    struct.pack_into("<I", elf, info_file_offset + CRC_OFFSET, crc)
+    with open(path, "wb") as file:
+        file.write(elf)
+    print(f"App info: size={len(image)} crc=0x{crc:08X}")
+
+
+main()
