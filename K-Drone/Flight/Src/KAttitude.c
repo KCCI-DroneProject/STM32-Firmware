@@ -11,7 +11,7 @@
 #define K_ATT_ACC_MAX_G 1.2f
 #define K_ATT_GRAVITY_MSS 9.80665f
 
-// TODO: 상태를 보호하지 않는다, Update와 GetEuler를 다른 태스크에서 부르게 되면 임계 구역을 추가
+// TODO: 상태를 보호하지 않는다, Update와 GetQuat를 다른 태스크에서 부르게 되면 임계 구역을 추가
 /* 기체 좌표를 NED(북, 동, 아래) 좌표로 돌리는 쿼터니언 */
 static float q0 = 1.0f;
 static float q1 = 0.0f;
@@ -104,11 +104,10 @@ void KAttitude_Update(const KImuData *imu, const float dt)
     KAttitude_Normalize();
 }
 
-void KAttitude_GetEuler(KAttitudeEuler *euler)
+void KAttitude_GetQuat(KAttitudeQuat *quat)
 {
-    euler->roll = atan2f(2.0f * (q0 * q1 + q2 * q3), 1.0f - 2.0f * (q1 * q1 + q2 * q2));
-    // 계산 오차로 1을 살짝 넘으면 asinf가 NaN이 되므로 자른다.
-    const float sinPitch = fmaxf(-1.0f, fminf(1.0f, 2.0f * (q0 * q2 - q3 * q1)));
-    euler->pitch = asinf(sinPitch);
-    euler->yaw = atan2f(2.0f * (q0 * q3 + q1 * q2), 1.0f - 2.0f * (q2 * q2 + q3 * q3));
+    quat->w = q0;
+    quat->x = q1;
+    quat->y = q2;
+    quat->z = q3;
 }
