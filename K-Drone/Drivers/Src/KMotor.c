@@ -42,6 +42,13 @@ static bool KMotor_Lock(void)
     return acquired;
 }
 
+/* FlightTask용 함수는 뮤텍스를 기다리지 않는다. CLI가 잡고 있으면 BUSY를 돌려주고 다음 주기에 다시 부른다. */
+static bool KMotor_TryLock(void)
+{
+    const bool acquired = motorMutex != NULL && xSemaphoreTake(motorMutex, 0) == pdTRUE;
+    return acquired;
+}
+
 static void KMotor_Disable(void)
 {
     KDShot_Disable();
@@ -88,6 +95,10 @@ static bool KMotor_StopAllLocked(void)
 /* KMotor_Update(비행 태스크)에서 쓰는 정지. 기다리지 않고 정지 상태로 바꾼 뒤 주기마다 정지 프레임을 보낸다. */
 static void KMotor_BeginStopLocked(void)
 {
+    if (state == MOTOR_IDLE || state == MOTOR_STOPPING)
+    {
+        return;
+    }
     memset(requested, 0, sizeof(requested));
     frameChanged = false;
     continuous = false;
@@ -306,46 +317,29 @@ bool KMotor_StopAll(void)
     return success;
 }
 
-bool KMotor_Arm(void)
+/* 정지 상태에서만 연속 모드를 시작한다. 실패해도 정지하지 않으므로 정지는 부르는 쪽이 정한다. */
+static bool KMotor_ArmLocked(void)
 {
     static const uint16_t idle[K_MOTOR_COUNT] = {
         K_MOTOR_IDLE_THROTTLE, K_MOTOR_IDLE_THROTTLE, K_MOTOR_IDLE_THROTTLE, K_MOTOR_IDLE_THROTTLE
     };
-    if (!KMotor_Lock())
-    {
-        return false;
-    }
+    // 정지 상태에서 상수 아이들 값으로 부르므로 KMotor_Apply가 블로킹 정지를 하는 경로는 타지 않는다.
     if (state != MOTOR_IDLE || !KMotor_Apply(K_MOTOR_1, idle, K_MOTOR_COUNT, K_MOTOR_LINK_TIMEOUT_MS))
     {
-        (void)KMotor_StopAllLocked();
-        xSemaphoreGive(motorMutex);
         return false;
     }
     lastCommand = xTaskGetTickCount();
     continuous = true;
-    xSemaphoreGive(motorMutex);
     return true;
 }
 
-bool KMotor_Drive(const uint16_t throttle, bool *const running)
+/* 연속 모드의 M1~M4 값을 검사하고 갱신한다. 실패해도 정지하지 않으므로 정지는 부르는 쪽이 정한다. */
+static bool KMotor_DriveLocked(const uint16_t outputs[K_MOTOR_COUNT], bool *const running)
 {
-    const uint16_t outputs[K_MOTOR_COUNT] = {throttle, throttle, throttle, throttle};
-    const bool success = KMotor_DriveOutputs(outputs, running);
-    return success;
-}
-
-bool KMotor_DriveOutputs(const uint16_t outputs[K_MOTOR_COUNT], bool *const running)
-{
-    if (!KMotor_Lock())
-    {
-        return false;
-    }
     const TickType_t now = xTaskGetTickCount();
     /* 늦게 도착한 갱신 명령으로 만료된 시동을 되살리지 않는다. */
     if (!continuous || KMotor_LinkExpired(now) || running == NULL || outputs == NULL)
     {
-        (void)KMotor_StopAllLocked();
-        xSemaphoreGive(motorMutex);
         return false;
     }
     for (uint8_t i = 0; i < K_MOTOR_COUNT; ++i)
@@ -354,8 +348,6 @@ bool KMotor_DriveOutputs(const uint16_t outputs[K_MOTOR_COUNT], bool *const runn
         if (throttle < K_MOTOR_IDLE_THROTTLE || throttle > K_MOTOR_MAX_THROTTLE ||
             (state == MOTOR_READY && throttle != K_MOTOR_IDLE_THROTTLE))
         {
-            (void)KMotor_StopAllLocked();
-            xSemaphoreGive(motorMutex);
             return false;
         }
     }
@@ -373,6 +365,80 @@ bool KMotor_DriveOutputs(const uint16_t outputs[K_MOTOR_COUNT], bool *const runn
             }
         }
     }
+    return true;
+}
+
+bool KMotor_Arm(void)
+{
+    if (!KMotor_Lock())
+    {
+        return false;
+    }
+    const bool success = KMotor_ArmLocked();
+    if (!success)
+    {
+        (void)KMotor_StopAllLocked();
+    }
+    xSemaphoreGive(motorMutex);
+    return success;
+}
+
+bool KMotor_Drive(const uint16_t throttle, bool *const running)
+{
+    const uint16_t outputs[K_MOTOR_COUNT] = {throttle, throttle, throttle, throttle};
+    const bool success = KMotor_DriveOutputs(outputs, running);
+    return success;
+}
+
+bool KMotor_DriveOutputs(const uint16_t outputs[K_MOTOR_COUNT], bool *const running)
+{
+    if (!KMotor_Lock())
+    {
+        return false;
+    }
+    const bool success = KMotor_DriveLocked(outputs, running);
+    if (!success)
+    {
+        (void)KMotor_StopAllLocked();
+    }
+    xSemaphoreGive(motorMutex);
+    return success;
+}
+
+KMotorTryResult KMotor_TryArm(void)
+{
+    if (!KMotor_TryLock())
+    {
+        return K_MOTOR_TRY_BUSY;
+    }
+    // 실패는 CLI 시험이 모터를 쓰는 중이라는 뜻이므로 그 시험은 멈추지 않는다.
+    const bool success = KMotor_ArmLocked();
+    xSemaphoreGive(motorMutex);
+    return success ? K_MOTOR_TRY_OK : K_MOTOR_TRY_REJECTED;
+}
+
+KMotorTryResult KMotor_TryDriveOutputs(const uint16_t outputs[K_MOTOR_COUNT], bool *const running)
+{
+    if (!KMotor_TryLock())
+    {
+        return K_MOTOR_TRY_BUSY;
+    }
+    const bool success = KMotor_DriveLocked(outputs, running);
+    if (!success)
+    {
+        KMotor_BeginStopLocked();
+    }
+    xSemaphoreGive(motorMutex);
+    return success ? K_MOTOR_TRY_OK : K_MOTOR_TRY_REJECTED;
+}
+
+bool KMotor_RequestStop(void)
+{
+    if (!KMotor_TryLock())
+    {
+        return false;
+    }
+    KMotor_BeginStopLocked();
     xSemaphoreGive(motorMutex);
     return true;
 }
@@ -387,7 +453,7 @@ void KMotor_Init(void)
 void KMotor_Update(void)
 {
     /* 비행 태스크는 기다리지 않는다. CLI가 뮤텍스를 잡고 있으면(블로킹 정지 중 최대 K_MOTOR_STOP_MS) 이번 주기를 건너뛴다. */
-    if (motorMutex == NULL || xSemaphoreTake(motorMutex, 0) != pdTRUE)
+    if (!KMotor_TryLock())
     {
         return;
     }

@@ -22,6 +22,7 @@
 /* 보정 중 자이로 표준편차가 이보다 크면 움직인 것으로 보고 다시 모은다. (정지 때 BMI270은 4~5 mrad/s) */
 #define K_FLIGHT_STILL_GYRO_STD 0.010f
 #define K_FLIGHT_MILLI          1000.0f
+#define K_FLIGHT_PERCENT        100.0f
 
 /* 정지 보정 상태. 비행 태스크에서만 쓴다. */
 static KImuData calibSum;
@@ -34,8 +35,17 @@ static float gyroBias[K_FLIGHT_AXIS_COUNT];
 static KFlightState flightState;
 /* 비행 태스크가 매 주기 복사해 두고 다른 태스크가 KFlight_GetState로 읽는다. 임계 구역으로 보호한다. */
 static KFlightState sharedState;
-/* CLI가 정하고 비행 태스크가 읽는 스로틀(0~1). 임계 구역으로 보호한다. */
-static float sharedThrottle;
+/* CLI(나중에는 ESP32 입력)가 정하고 비행 태스크가 읽는 값. 임계 구역으로 보호한다. */
+static float sharedThrottle;            // 0~1
+static TickType_t sharedThrottleTick;   // 마지막 스로틀 입력 시각
+static bool sharedArmRequest;
+static bool sharedDisarmRequest;
+
+/* 시동 처리 상태. 비행 태스크에서만 쓴다. */
+static uint16_t imuFailStreak;
+static TickType_t zeroThrottleStart; // ARMED에서 스로틀 0이 시작된 시각
+static bool armPending;              // 모터 뮤텍스를 못 잡아 다음 주기에 다시 시동한다
+static bool stopPending;             // 모터 뮤텍스를 못 잡아 다음 주기에 다시 정지한다
 
 static void KFlight_ResetCalibration(void)
 {
@@ -112,27 +122,27 @@ static void KFlight_GetLevelAttitude(const KAttitudeQuat *attitude, KAttitudeQua
     *level = (KAttitudeQuat){.w = attitude->w / norm, .z = attitude->z / norm};
 }
 
-static void KFlight_Compute(KFlightState *state)
+/* IMU를 읽어 자세와 모터 출력을 계산한다. 이번 주기에 출력을 새로 계산했으면 true. */
+static bool KFlight_Compute(KFlightState *state, const float throttle)
 {
     KImuData data;
     if (!KImu_Read(K_FLIGHT_IMU, &data))
     {
         state->failCount++;
-        return;
+        imuFailStreak++;
+        return false;
     }
+    imuFailStreak = 0;
     if (!state->calibrated)
     {
         state->calibrated = KFlight_Calibrate(&data);
-        return;
+        return false;
     }
 
     KImuFilter_Apply(&data);
     KAttitude_Update(&data, K_FLIGHT_DT);
     KAttitude_GetQuat(&state->attitude);
 
-    taskENTER_CRITICAL();
-    const float throttle = sharedThrottle;
-    taskEXIT_CRITICAL();
     // 지금은 수평 유지만 목표로 한다. 목표 쿼터니언은 나중에 컨트롤러(Jetson)에서 받는다.
     KAttitudeControlTarget target = {.throttle = throttle, .yawRate = 0.0f};
     KFlight_GetLevelAttitude(&state->attitude, &target.attitude);
@@ -151,21 +161,168 @@ static void KFlight_Compute(KFlightState *state)
     }
 
     state->throttle = throttle;
+    // 시동 중에는 스로틀 0에서도 모두 아이들로 돈다. (ArduPilot MOT_SPIN_ARM) 해제 중 스로틀 0은 정지(0)로 표시한다.
+    const bool spinning = state->armState != K_ARM_DISARMED || throttle > 0.0f;
     for (uint8_t motor = 0; motor < K_MOTOR_COUNT; motor++)
     {
-        // 모터 출력 0~1을 아이들~최대 DShot 값으로 바꾼다. 스로틀 0이면 정지(0)다.
+        // 모터 출력 0~1을 아이들~최대 DShot 값으로 바꾼다.
         state->motorOutputs[motor] =
-            throttle <= 0.0f ? 0U
-                             : (uint16_t)lroundf(K_MOTOR_IDLE_THROTTLE +
-                                                 outputs[motor] * (float)(K_MOTOR_MAX_THROTTLE - K_MOTOR_IDLE_THROTTLE));
+            !spinning ? 0U
+                      : (uint16_t)lroundf(K_MOTOR_IDLE_THROTTLE +
+                                          outputs[motor] * (float)(K_MOTOR_MAX_THROTTLE - K_MOTOR_IDLE_THROTTLE));
+    }
+    return true;
+}
+
+static uint32_t KFlight_ElapsedMs(const TickType_t now, const TickType_t since)
+{
+    return (uint32_t)((now - since) * portTICK_PERIOD_MS);
+}
+
+static void KFlight_Disarm(KFlightState *state, const char *reason)
+{
+    state->armState = K_ARM_DISARMED;
+    armPending = false;
+    stopPending = !KMotor_RequestStop();
+    // 다시 시동할 때 이전 스로틀로 바로 뜨지 않게 비운다.
+    taskENTER_CRITICAL();
+    sharedThrottle = 0.0f;
+    taskEXIT_CRITICAL();
+    KLOG_WARN("disarmed: %s", reason);
+}
+
+/* 시동 요청을 검사해 모터 연속 모드를 시작한다. 뮤텍스를 못 잡으면 다음 주기에 다시 한다. */
+static void KFlight_TryArm(KFlightState *state, const KArmingInput *input, const TickType_t now)
+{
+    const char *reason = KArming_CheckArm(input);
+    if (reason != NULL)
+    {
+        armPending = false;
+        KLOG_WARN("arm rejected: %s", reason);
+        return;
+    }
+    switch (KMotor_TryArm())
+    {
+    case K_MOTOR_TRY_OK:
+        armPending = false;
+        state->armState = K_ARM_ARMING;
+        zeroThrottleStart = now;
+        KLOG_INFO("arming, motors idle");
+        break;
+    case K_MOTOR_TRY_BUSY:
+        break;
+    case K_MOTOR_TRY_REJECTED:
+    default:
+        armPending = false;
+        KLOG_WARN("arm rejected: motor busy");
+        break;
+    }
+}
+
+/* 시동 상태를 바꾸고, 시동 중이면 계산한 출력을 모터로 보낸다. */
+static void KFlight_UpdateArming(KFlightState *state, const bool updated, const bool armRequest,
+                                 const bool disarmRequest, const float throttle, const TickType_t throttleTick)
+{
+    const TickType_t now = xTaskGetTickCount();
+    if (stopPending)
+    {
+        stopPending = !KMotor_RequestStop();
+    }
+    if (disarmRequest)
+    {
+        armPending = false;
+        if (state->armState != K_ARM_DISARMED)
+        {
+            KFlight_Disarm(state, "command");
+        }
+        return;
+    }
+    if (state->armState != K_ARM_ARMED || throttle > 0.0f)
+    {
+        zeroThrottleStart = now;
+    }
+    const KArmingInput input = {
+        .state = state->armState,
+        .calibrated = state->calibrated,
+        .imuFailStreak = imuFailStreak,
+        .attitude = state->attitude,
+        .throttle = throttle,
+        .throttleAgeMs = KFlight_ElapsedMs(now, throttleTick),
+        .zeroThrottleMs = KFlight_ElapsedMs(now, zeroThrottleStart),
+    };
+
+    if (state->armState == K_ARM_DISARMED)
+    {
+        armPending = armPending || armRequest;
+        if (armPending)
+        {
+            KFlight_TryArm(state, &input, now);
+        }
+        return;
+    }
+
+    const char *reason = KArming_CheckDisarm(&input);
+    if (reason != NULL)
+    {
+        KFlight_Disarm(state, reason);
+        return;
+    }
+    // IMU를 못 읽은 주기에는 보내지 않는다. 연속으로 실패하면 위에서 해제하고, 그 사이는 모터 link timeout이 지킨다.
+    if (!updated)
+    {
+        return;
+    }
+    bool running = false;
+    switch (KMotor_TryDriveOutputs(state->motorOutputs, &running))
+    {
+    case K_MOTOR_TRY_OK:
+        if (running && state->armState == K_ARM_ARMING)
+        {
+            state->armState = K_ARM_ARMED;
+            zeroThrottleStart = now;
+            KLOG_INFO("armed");
+        }
+        break;
+    case K_MOTOR_TRY_BUSY:
+        break;
+    case K_MOTOR_TRY_REJECTED:
+    default:
+        // USB 닫힘(Debug), link timeout, CLI motor stop 등으로 모터 쪽이 먼저 멈췄다.
+        KFlight_Disarm(state, "motor stopped");
+        break;
     }
 }
 
 void KFlight_SetThrottle(const float throttle)
 {
+    const float maxThrottle = (float)K_FLIGHT_MAX_THROTTLE_PERCENT / K_FLIGHT_PERCENT;
     taskENTER_CRITICAL();
-    sharedThrottle = fminf(fmaxf(throttle, 0.0f), 1.0f);
+    sharedThrottle = fminf(fmaxf(throttle, 0.0f), maxThrottle);
+    sharedThrottleTick = xTaskGetTickCount();
     taskEXIT_CRITICAL();
+}
+
+void KFlight_RequestArm(void)
+{
+    taskENTER_CRITICAL();
+    sharedArmRequest = true;
+    sharedThrottleTick = xTaskGetTickCount();
+    taskEXIT_CRITICAL();
+}
+
+void KFlight_RequestDisarm(void)
+{
+    taskENTER_CRITICAL();
+    sharedDisarmRequest = true;
+    taskEXIT_CRITICAL();
+}
+
+bool KFlight_IsArmed(void)
+{
+    taskENTER_CRITICAL();
+    const bool armed = sharedState.armState != K_ARM_DISARMED;
+    taskEXIT_CRITICAL();
+    return armed;
 }
 
 void KFlight_GetState(KFlightState *state)
@@ -177,7 +334,19 @@ void KFlight_GetState(KFlightState *state)
 
 void KFlight_Update(void)
 {
-    KFlight_Compute(&flightState);
+    taskENTER_CRITICAL();
+    const float inputThrottle = sharedThrottle;
+    const TickType_t throttleTick = sharedThrottleTick;
+    const bool armRequest = sharedArmRequest;
+    const bool disarmRequest = sharedDisarmRequest;
+    sharedArmRequest = false;
+    sharedDisarmRequest = false;
+    taskEXIT_CRITICAL();
+
+    // ESC 준비(ARMING) 중에는 아이들만 보낼 수 있으므로 제어기도 스로틀 0으로 계산한다.
+    const float throttle = flightState.armState == K_ARM_ARMING ? 0.0f : inputThrottle;
+    const bool updated = KFlight_Compute(&flightState, throttle);
+    KFlight_UpdateArming(&flightState, updated, armRequest, disarmRequest, inputThrottle, throttleTick);
 
     taskENTER_CRITICAL();
     sharedState = flightState;

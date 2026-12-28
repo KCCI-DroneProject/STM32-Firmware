@@ -100,8 +100,8 @@ void KAttitudeControl_Reset(void)
     pids[K_ATT_CONTROL_YAW].kd = K_ATT_CONTROL_YAW_D;
 }
 
-void KAttitudeControl_Update(const KAttitudeControlTarget *target, const KAttitudeQuat *attitude, const float rate[3], const float dt,
-                     float outputs[K_MOTOR_COUNT], float axisOutputs[3])
+void KAttitudeControl_Update(const KAttitudeControlTarget *target, const KAttitudeQuat *attitude, const float rate[3],
+                             const float dt, float outputs[K_MOTOR_COUNT], float axisOutputs[3])
 {
     /* 축별 계수 (roll, pitch, yaw). 실제 배치: M1 뒤왼쪽 반시계, M2 앞왼쪽 시계, M3 뒤오른쪽 시계, M4 앞오른쪽 반시계.
        roll +(오른쪽 내려감)는 왼쪽을, pitch +(기수 올라감)는 앞을, yaw +(시계)는 반시계 모터를 세게 돌려 만든다. */
