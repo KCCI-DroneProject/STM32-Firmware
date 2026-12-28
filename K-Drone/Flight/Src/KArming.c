@@ -33,6 +33,10 @@ const char *KArming_CheckArm(const KArmingInput *input)
     {
         return "not calibrated";
     }
+    if (input->leveling)
+    {
+        return "leveling";
+    }
     if (input->imuFailStreak > 0U)
     {
         return "IMU read fail";

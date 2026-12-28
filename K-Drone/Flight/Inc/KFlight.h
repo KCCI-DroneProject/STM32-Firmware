@@ -20,6 +20,7 @@ typedef struct
     bool calibrated;    // 정지 보정이 끝나기 전에는 attitude가 의미 없다
     float throttle;     // 제어기에 넣은 스로틀(0~1)
     KArmState armState;
+    bool flying; // 이륙했다고 본 상태. 이때만 제어기가 적분한다
     /* 제어기가 계산한 M1~M4 DShot 값. ARMING/ARMED일 때만 모터로 보낸다. */
     uint16_t motorOutputs[K_MOTOR_COUNT];
     /* roll, pitch, yaw 축이 모터에 더하고 뺀 크기(DShot 값). 믹서 계수 +1인 모터에 더해진다. */
@@ -34,6 +35,10 @@ void KFlight_SetThrottle(float throttle);
    시동 요청도 스로틀 입력으로 보아 입력 타임아웃을 다시 센다. */
 void KFlight_RequestArm(void);
 void KFlight_RequestDisarm(void);
+
+/* 수평 보정을 요청한다. 해제 상태에서 1초 동안 가속도를 모아 지금 바닥을 수평으로 잡는다.
+   결과는 "LEVEL,w,x,y,z,angle=" 로그(쿼터니언 × 1000000, 각 0.01도)로 남기고 재부팅 전까지 적용한다. */
+void KFlight_RequestLevel(void);
 
 /* ARMING 또는 ARMED이면 true. CLI 모터 시험을 막는 데 쓴다. */
 bool KFlight_IsArmed(void);

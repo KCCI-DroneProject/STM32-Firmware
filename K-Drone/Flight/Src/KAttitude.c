@@ -1,6 +1,7 @@
 #include "KAttitude.h"
 
 #include <math.h>
+#include "KLevelTrim.h"
 
 /* 가속도 보정 세기. 클수록 가속도를 빨리 따라가고(약 1/Kp초에 수렴) 진동에 흔들린다. */
 #define K_ATT_KP 0.5f
@@ -19,6 +20,13 @@ static float q2 = 0.0f;
 static float q3 = 0.0f;
 static float gyroBias[3];
 static float integral[3];
+/* 수평 보정: 기체 좌표를 보드 좌표로 돌리는 쿼터니언. 보드가 프레임에 살짝 기울어 붙은 만큼이다. */
+static KAttitudeQuat trim = {
+    .w = K_LEVEL_TRIM_W,
+    .x = K_LEVEL_TRIM_X,
+    .y = K_LEVEL_TRIM_Y,
+    .z = K_LEVEL_TRIM_Z,
+};
 
 static void KAttitude_Normalize(void)
 {
@@ -106,8 +114,39 @@ void KAttitude_Update(const KImuData *imu, const float dt)
 
 void KAttitude_GetQuat(KAttitudeQuat *quat)
 {
-    quat->w = q0;
-    quat->x = q1;
-    quat->y = q2;
-    quat->z = q3;
+    // 기체→NED = 보드→NED ⊗ 기체→보드
+    quat->w = q0 * trim.w - q1 * trim.x - q2 * trim.y - q3 * trim.z;
+    quat->x = q0 * trim.x + q1 * trim.w + q2 * trim.z - q3 * trim.y;
+    quat->y = q0 * trim.y - q1 * trim.z + q2 * trim.w + q3 * trim.x;
+    quat->z = q0 * trim.z + q1 * trim.y - q2 * trim.x + q3 * trim.w;
+}
+
+void KAttitude_SetTrim(const KAttitudeQuat *newTrim)
+{
+    const float norm = sqrtf(newTrim->w * newTrim->w + newTrim->x * newTrim->x + newTrim->y * newTrim->y +
+                             newTrim->z * newTrim->z);
+    if (norm <= 0.0f)
+    {
+        return;
+    }
+    trim = (KAttitudeQuat){
+        .w = newTrim->w / norm,
+        .x = newTrim->x / norm,
+        .y = newTrim->y / norm,
+        .z = newTrim->z / norm,
+    };
+}
+
+void KAttitude_RotateToVehicle(float vector[3])
+{
+    // 보드→기체는 trim의 켤레 회전이다. v' = v + w·t + u × t, t = 2(u × v), u는 켤레의 벡터 부분(-x, -y, -z)
+    const float ux = -trim.x;
+    const float uy = -trim.y;
+    const float uz = -trim.z;
+    const float tx = 2.0f * (uy * vector[2] - uz * vector[1]);
+    const float ty = 2.0f * (uz * vector[0] - ux * vector[2]);
+    const float tz = 2.0f * (ux * vector[1] - uy * vector[0]);
+    vector[0] += trim.w * tx + uy * tz - uz * ty;
+    vector[1] += trim.w * ty + uz * tx - ux * tz;
+    vector[2] += trim.w * tz + ux * ty - uy * tx;
 }

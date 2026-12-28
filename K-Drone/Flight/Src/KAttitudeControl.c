@@ -46,9 +46,12 @@ static float KAttitudeControl_Clamp(const float value, const float min, const fl
     return fminf(fmaxf(value, min), max);
 }
 
-static float KAttitudeControl_UpdatePid(KAttitudeControlPid *pid, const float error, const float dt)
+static float KAttitudeControl_UpdatePid(KAttitudeControlPid *pid, const float error, const float dt,
+                                        const bool integrate)
 {
-    pid->integral = KAttitudeControl_Clamp(pid->integral + pid->ki * error * dt, -K_ATT_CONTROL_IMAX, K_ATT_CONTROL_IMAX);
+    pid->integral = !integrate ? 0.0f
+                               : KAttitudeControl_Clamp(pid->integral + pid->ki * error * dt, -K_ATT_CONTROL_IMAX,
+                                                        K_ATT_CONTROL_IMAX);
     if (pid->hasLastError)
     {
         const float rawDerivative = (error - pid->lastError) / dt;
@@ -112,7 +115,7 @@ void KAttitudeControl_Update(const KAttitudeControlTarget *target, const KAttitu
         {-1.0f, +1.0f, +1.0f},
     };
 
-    // 바닥에 있을 때 적분이 쌓이면 이륙하는 순간 기울어지므로 스로틀 0에서는 비운다.
+    // 스로틀 0이면 출력 없이 미분 필터까지 모두 비운다. 이륙 전 적분은 target->integrate로 막는다.
     if (target->throttle <= 0.0f)
     {
         KAttitudeControl_Reset();
@@ -131,7 +134,8 @@ void KAttitudeControl_Update(const KAttitudeControlTarget *target, const KAttitu
         {
             rateTarget += target->yawRate;
         }
-        axisOutputs[axis] = K_ATT_CONTROL_MIX_SCALE * KAttitudeControl_UpdatePid(&pids[axis], rateTarget - rate[axis], dt);
+        const float pidOutput = KAttitudeControl_UpdatePid(&pids[axis], rateTarget - rate[axis], dt, target->integrate);
+        axisOutputs[axis] = K_ATT_CONTROL_MIX_SCALE * pidOutput;
     }
 
     // TODO: 0~1을 넘는 출력은 자르기만 한다, 테더 시험 전에 자세를 우선하도록 스로틀을 낮추는 처리를 추가
