@@ -25,6 +25,8 @@
 /* ArduPilot처럼 축별 믹서 계수의 최댓값을 0.5로 맞춘다. 한 축 출력 1이 모터 출력 ±0.5가 된다. */
 #define K_CONTROL_MIX_SCALE   0.5f
 #define K_CONTROL_TWO_PI      6.28318531f
+/* 오차 회전의 벡터 부분이 이보다 작으면 각도/길이 비를 작은 각 극한값 2로 둔다. (0으로 나누기 방지) */
+#define K_CONTROL_MIN_ERROR_NORM 1.0e-6f
 
 typedef struct
 {
@@ -58,6 +60,34 @@ static float KControl_UpdatePid(KControlPid *pid, const float error, const float
     return pid->kp * error + pid->integral + pid->kd * pid->derivative;
 }
 
+/* 현재 자세에서 목표 자세로 가는 회전을 기체 좌표의 회전 벡터(축 × 각도, rad)로 구한다.
+   오차 쿼터니언 = 현재⁻¹ ⊗ 목표. 오일러 각 차이와 달리 큰 각도에서도 축이 섞이지 않고 yaw ±180° 경계가 없다. */
+static void KControl_GetAttitudeError(const KAttitudeQuat *current, const KAttitudeQuat *target, float error[3])
+{
+    const float cw = current->w;
+    const float cx = -current->x;
+    const float cy = -current->y;
+    const float cz = -current->z;
+    float ew = cw * target->w - cx * target->x - cy * target->y - cz * target->z;
+    float ex = cw * target->x + cx * target->w + cy * target->z - cz * target->y;
+    float ey = cw * target->y + cy * target->w + cz * target->x - cx * target->z;
+    float ez = cw * target->z + cz * target->w + cx * target->y - cy * target->x;
+
+    // q와 -q는 같은 자세다. w가 음수면 반대로 크게 도는 쪽이므로 짧은 쪽(180° 이하)으로 뒤집는다.
+    if (ew < 0.0f)
+    {
+        ew = -ew;
+        ex = -ex;
+        ey = -ey;
+        ez = -ez;
+    }
+    const float norm = sqrtf(ex * ex + ey * ey + ez * ez);
+    const float scale = norm > K_CONTROL_MIN_ERROR_NORM ? 2.0f * atan2f(norm, ew) / norm : 2.0f;
+    error[K_CONTROL_ROLL] = scale * ex;
+    error[K_CONTROL_PITCH] = scale * ey;
+    error[K_CONTROL_YAW] = scale * ez;
+}
+
 void KControl_Reset(void)
 {
     memset(pids, 0, sizeof(pids));
@@ -70,7 +100,7 @@ void KControl_Reset(void)
     pids[K_CONTROL_YAW].kd = K_CONTROL_YAW_D;
 }
 
-void KControl_Update(const KControlTarget *target, const KAttitudeEuler *euler, const float rate[3], const float dt,
+void KControl_Update(const KControlTarget *target, const KAttitudeQuat *attitude, const float rate[3], const float dt,
                      float outputs[K_MOTOR_COUNT], float axisOutputs[3])
 {
     /* 축별 계수 (roll, pitch, yaw). 실제 배치: M1 뒤왼쪽 반시계, M2 앞왼쪽 시계, M3 뒤오른쪽 시계, M4 앞오른쪽 반시계.
@@ -91,15 +121,17 @@ void KControl_Update(const KControlTarget *target, const KAttitudeEuler *euler, 
         return;
     }
 
-    // TODO: 오일러 각 오차를 기체 각속도 목표로 바로 쓴다, 큰 각도에서 축이 섞이면 쿼터니언 오차로 바꾼다
-    const float rateTarget[K_CONTROL_AXIS_COUNT] = {
-        KControl_Clamp(K_CONTROL_ANGLE_P * (target->roll - euler->roll), -K_CONTROL_MAX_RATE, K_CONTROL_MAX_RATE),
-        KControl_Clamp(K_CONTROL_ANGLE_P * (target->pitch - euler->pitch), -K_CONTROL_MAX_RATE, K_CONTROL_MAX_RATE),
-        target->yawRate,
-    };
+    // TODO: 기울기와 heading 오차를 한 벡터로 다룬다, heading 유지를 넣으면 큰 yaw 오차가 기울기 보정을 방해하지 않게 나눈다
+    float error[K_CONTROL_AXIS_COUNT];
+    KControl_GetAttitudeError(attitude, &target->attitude, error);
     for (uint8_t axis = 0; axis < K_CONTROL_AXIS_COUNT; axis++)
     {
-        axisOutputs[axis] = K_CONTROL_MIX_SCALE * KControl_UpdatePid(&pids[axis], rateTarget[axis] - rate[axis], dt);
+        float rateTarget = KControl_Clamp(K_CONTROL_ANGLE_P * error[axis], -K_CONTROL_MAX_RATE, K_CONTROL_MAX_RATE);
+        if (axis == K_CONTROL_YAW)
+        {
+            rateTarget += target->yawRate;
+        }
+        axisOutputs[axis] = K_CONTROL_MIX_SCALE * KControl_UpdatePid(&pids[axis], rateTarget - rate[axis], dt);
     }
 
     // TODO: 0~1을 넘는 출력은 자르기만 한다, 테더 시험 전에 자세를 우선하도록 스로틀을 낮추는 처리를 추가

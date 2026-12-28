@@ -97,6 +97,20 @@ static bool KFlight_Calibrate(const KImuData *data)
     return true;
 }
 
+/* 현재 자세에서 기울기만 없앤 자세(지금 heading 그대로 수평)를 구한다.
+   q = heading ⊗ 기울기로 나누면 heading은 (w, 0, 0, z)를 정규화한 것이다. 오차에 yaw 성분이 생기지 않아 yaw는 각속도만 제어한다. */
+static void KFlight_GetLevelAttitude(const KAttitudeQuat *attitude, KAttitudeQuat *level)
+{
+    const float norm = sqrtf(attitude->w * attitude->w + attitude->z * attitude->z);
+    // 정확히 뒤집힌 자세에서만 0이 된다. heading을 알 수 없으므로 북쪽 수평을 목표로 한다.
+    if (norm <= 0.0f)
+    {
+        *level = (KAttitudeQuat){.w = 1.0f};
+        return;
+    }
+    *level = (KAttitudeQuat){.w = attitude->w / norm, .z = attitude->z / norm};
+}
+
 static void KFlight_Update(KFlightState *state)
 {
     KImuData data;
@@ -113,13 +127,14 @@ static void KFlight_Update(KFlightState *state)
 
     KImuFilter_Apply(&data);
     KAttitude_Update(&data, K_FLIGHT_DT);
-    KAttitude_GetEuler(&state->euler);
+    KAttitude_GetQuat(&state->attitude);
 
     taskENTER_CRITICAL();
     const float throttle = sharedThrottle;
     taskEXIT_CRITICAL();
-    // 지금은 수평 유지만 목표로 한다. 조종 입력은 ESP32 UART를 붙일 때 받는다.
-    const KControlTarget target = {.throttle = throttle, .roll = 0.0f, .pitch = 0.0f, .yawRate = 0.0f};
+    // 지금은 수평 유지만 목표로 한다. 목표 쿼터니언은 나중에 컨트롤러(Jetson)에서 받는다.
+    KControlTarget target = {.throttle = throttle, .yawRate = 0.0f};
+    KFlight_GetLevelAttitude(&state->attitude, &target.attitude);
     const float rate[K_FLIGHT_AXIS_COUNT] = {
         data.gyroX - gyroBias[0],
         data.gyroY - gyroBias[1],
@@ -127,7 +142,7 @@ static void KFlight_Update(KFlightState *state)
     };
     float outputs[K_MOTOR_COUNT];
     float axisOutputs[K_FLIGHT_AXIS_COUNT];
-    KControl_Update(&target, &state->euler, rate, K_FLIGHT_DT, outputs, axisOutputs);
+    KControl_Update(&target, &state->attitude, rate, K_FLIGHT_DT, outputs, axisOutputs);
     for (uint8_t axis = 0; axis < K_FLIGHT_AXIS_COUNT; axis++)
     {
         state->axisOutputs[axis] =

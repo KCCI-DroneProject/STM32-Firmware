@@ -8,10 +8,10 @@
 /* 비행 태스크가 1ms마다 갱신하는 상태. */
 typedef struct
 {
-    KAttitudeEuler euler;
+    KAttitudeQuat attitude;
     uint32_t failCount; // IMU 읽기 실패 횟수
     uint32_t lateCount; // 1ms 주기를 넘겨 바로 다음 주기를 실행한 횟수
-    bool calibrated;    // 정지 보정이 끝나기 전에는 euler가 의미 없다
+    bool calibrated;    // 정지 보정이 끝나기 전에는 attitude가 의미 없다
     float throttle;     // 제어기에 넣은 스로틀(0~1)
     /* 제어기가 계산한 M1~M4 DShot 값. 아직 모터로 보내지 않는다. */
     uint16_t motorOutputs[K_MOTOR_COUNT];
