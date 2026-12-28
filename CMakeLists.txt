@@ -51,6 +51,7 @@ file(GLOB KDRONE_SOURCES CONFIGURE_DEPENDS
     K-Drone/Command/Src/*.c
     K-Drone/Drivers/Src/*.c
     K-Drone/Flight/Src/*.c
+    K-Drone/Tasks/Src/*.c
     K-Drone/Utils/Src/*.c
 )
 
@@ -60,6 +61,7 @@ set(KDRONE_INCLUDE_DIRS
     K-Drone/Drivers/Inc
     K-Drone/System
     K-Drone/Flight/Inc
+    K-Drone/Tasks/Inc
     K-Drone/Utils/Inc
 )
 

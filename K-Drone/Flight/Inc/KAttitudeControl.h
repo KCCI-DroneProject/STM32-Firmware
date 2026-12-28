@@ -12,13 +12,13 @@ typedef struct
     float throttle; // 0~1
     KAttitudeQuat attitude;
     float yawRate;
-} KControlTarget;
+} KAttitudeControlTarget;
 
 /* 적분값을 비운다. */
-void KControl_Reset(void);
+void KAttitudeControl_Reset(void);
 
 /* 자세 오차 P → 각속도 PID → Quad X 믹서. attitude는 현재 자세, rate는 오프셋을 뺀 기체 각속도(rad/s, x y z)다.
    outputs는 M1~M4 모터 출력(0~1)이다. axisOutputs는 roll, pitch, yaw 축이 모터에 더하고 뺀 크기(모터 출력 단위)로,
    믹서 계수가 +1인 모터에 더하고 -1인 모터에서 뺀다. 스로틀이 0이면 모두 0이고 적분을 비운다. */
-void KControl_Update(const KControlTarget *target, const KAttitudeQuat *attitude, const float rate[3], float dt,
+void KAttitudeControl_Update(const KAttitudeControlTarget *target, const KAttitudeQuat *attitude, const float rate[3], float dt,
                      float outputs[K_MOTOR_COUNT], float axisOutputs[3]);

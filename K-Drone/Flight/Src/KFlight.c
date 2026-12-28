@@ -3,7 +3,7 @@
 #include <math.h>
 #include <string.h>
 #include "FreeRTOS.h"
-#include "KControl.h"
+#include "KAttitudeControl.h"
 #include "KDefine.h"
 #include "KImu.h"
 #include "KImuFilter.h"
@@ -12,7 +12,6 @@
 
 /* 자세 추정에는 정지 노이즈가 가장 낮은 BMI270을 쓴다. (BMI088 자이로 std 8~11, BMI270 4 mrad/s) */
 #define K_FLIGHT_IMU            K_IMU_BMI270
-#define K_FLIGHT_PERIOD_MS      1U
 #define K_FLIGHT_MS_PER_SEC     1000.0f
 #define K_FLIGHT_SAMPLE_HZ      (K_FLIGHT_MS_PER_SEC / K_FLIGHT_PERIOD_MS)
 #define K_FLIGHT_DT             (1.0f / K_FLIGHT_SAMPLE_HZ)
@@ -31,6 +30,8 @@ static uint16_t calibCount;
 /* 보정 때 잡은 자이로 오프셋. 제어기에 넘길 각속도에서 뺀다. */
 static float gyroBias[K_FLIGHT_AXIS_COUNT];
 
+/* 비행 태스크(KFlight_Update)만 쓰고 고치는 상태 */
+static KFlightState flightState;
 /* 비행 태스크가 매 주기 복사해 두고 다른 태스크가 KFlight_GetState로 읽는다. 임계 구역으로 보호한다. */
 static KFlightState sharedState;
 /* CLI가 정하고 비행 태스크가 읽는 스로틀(0~1). 임계 구역으로 보호한다. */
@@ -91,7 +92,7 @@ static bool KFlight_Calibrate(const KImuData *data)
     gyroBias[1] = average.gyroY;
     gyroBias[2] = average.gyroZ;
     KAttitude_Reset(&average);
-    KControl_Reset();
+    KAttitudeControl_Reset();
     KImuFilter_Reset(K_FLIGHT_SAMPLE_HZ, K_FLIGHT_FILTER_HZ, &average);
     KLOG_INFO("attitude calibrated");
     return true;
@@ -111,7 +112,7 @@ static void KFlight_GetLevelAttitude(const KAttitudeQuat *attitude, KAttitudeQua
     *level = (KAttitudeQuat){.w = attitude->w / norm, .z = attitude->z / norm};
 }
 
-static void KFlight_Update(KFlightState *state)
+static void KFlight_Compute(KFlightState *state)
 {
     KImuData data;
     if (!KImu_Read(K_FLIGHT_IMU, &data))
@@ -133,7 +134,7 @@ static void KFlight_Update(KFlightState *state)
     const float throttle = sharedThrottle;
     taskEXIT_CRITICAL();
     // 지금은 수평 유지만 목표로 한다. 목표 쿼터니언은 나중에 컨트롤러(Jetson)에서 받는다.
-    KControlTarget target = {.throttle = throttle, .yawRate = 0.0f};
+    KAttitudeControlTarget target = {.throttle = throttle, .yawRate = 0.0f};
     KFlight_GetLevelAttitude(&state->attitude, &target.attitude);
     const float rate[K_FLIGHT_AXIS_COUNT] = {
         data.gyroX - gyroBias[0],
@@ -142,7 +143,7 @@ static void KFlight_Update(KFlightState *state)
     };
     float outputs[K_MOTOR_COUNT];
     float axisOutputs[K_FLIGHT_AXIS_COUNT];
-    KControl_Update(&target, &state->attitude, rate, K_FLIGHT_DT, outputs, axisOutputs);
+    KAttitudeControl_Update(&target, &state->attitude, rate, K_FLIGHT_DT, outputs, axisOutputs);
     for (uint8_t axis = 0; axis < K_FLIGHT_AXIS_COUNT; axis++)
     {
         state->axisOutputs[axis] =
@@ -174,25 +175,16 @@ void KFlight_GetState(KFlightState *state)
     taskEXIT_CRITICAL();
 }
 
-void KFlight_Task(void *argument)
+void KFlight_Update(void)
 {
-    (void)argument;
+    KFlight_Compute(&flightState);
 
-    KFlightState state = {0};
-    TickType_t lastWakeTick = xTaskGetTickCount();
+    taskENTER_CRITICAL();
+    sharedState = flightState;
+    taskEXIT_CRITICAL();
+}
 
-    while (1)
-    {
-        KFlight_Update(&state);
-
-        taskENTER_CRITICAL();
-        sharedState = state;
-        taskEXIT_CRITICAL();
-
-        // 주기를 넘기면 기다리지 않고 바로 다음 주기를 실행해 따라잡는다. 적분은 1ms 간격으로 계속한다.
-        if (xTaskDelayUntil(&lastWakeTick, pdMS_TO_TICKS(K_FLIGHT_PERIOD_MS)) == pdFALSE)
-        {
-            state.lateCount++;
-        }
-    }
+void KFlight_CountLate(void)
+{
+    flightState.lateCount++;
 }
