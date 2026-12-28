@@ -37,7 +37,9 @@ add_executable(${CMAKE_PROJECT_NAME})
 # Add STM32CubeMX generated sources
 add_subdirectory(cmake/stm32cubemx)
 
-set_property(TARGET ${CMAKE_PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/STM32H743xx_FLASH.ld")
+# CubeMX가 다시 만드는 링커 파일 대신 직접 관리하는 파일을 쓴다. 툴체인 파일도 다시 만들어지므로 여기서 경로만 바꾼다.
+string(REPLACE "STM32H743xx_FLASH.ld" "KDrone_FLASH.ld" CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS}")
+set_property(TARGET ${CMAKE_PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/KDrone_FLASH.ld")
 
 # Link directories setup
 target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
