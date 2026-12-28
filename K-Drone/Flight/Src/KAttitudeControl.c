@@ -2,6 +2,7 @@
 
 #include <math.h>
 #include <string.h>
+#include "KMath.h"
 
 #define K_ATT_CONTROL_AXIS_COUNT 3
 #define K_ATT_CONTROL_ROLL       0
@@ -25,8 +26,6 @@
 /* ArduPilot처럼 축별 믹서 계수의 최댓값을 0.5로 맞춘다. 한 축 출력 1이 모터 출력 ±0.5가 된다. */
 #define K_ATT_CONTROL_MIX_SCALE   0.5f
 #define K_ATT_CONTROL_TWO_PI      6.28318531f
-/* 오차 회전의 벡터 부분이 이보다 작으면 각도/길이 비를 작은 각 극한값 2로 둔다. (0으로 나누기 방지) */
-#define K_ATT_CONTROL_MIN_ERROR_NORM 1.0e-6f
 
 typedef struct
 {
@@ -41,16 +40,11 @@ typedef struct
 
 static KAttitudeControlPid pids[K_ATT_CONTROL_AXIS_COUNT];
 
-static float KAttitudeControl_Clamp(const float value, const float min, const float max)
-{
-    return fminf(fmaxf(value, min), max);
-}
-
 static float KAttitudeControl_UpdatePid(KAttitudeControlPid *pid, const float error, const float dt,
                                         const bool integrate)
 {
     pid->integral = !integrate ? 0.0f
-                               : KAttitudeControl_Clamp(pid->integral + pid->ki * error * dt, -K_ATT_CONTROL_IMAX,
+                               : KMath_Clamp(pid->integral + pid->ki * error * dt, -K_ATT_CONTROL_IMAX,
                                                         K_ATT_CONTROL_IMAX);
     if (pid->hasLastError)
     {
@@ -65,30 +59,12 @@ static float KAttitudeControl_UpdatePid(KAttitudeControlPid *pid, const float er
 
 /* 현재 자세에서 목표 자세로 가는 회전을 기체 좌표의 회전 벡터(축 × 각도, rad)로 구한다.
    오차 쿼터니언 = 현재⁻¹ ⊗ 목표. 오일러 각 차이와 달리 큰 각도에서도 축이 섞이지 않고 yaw ±180° 경계가 없다. */
-static void KAttitudeControl_GetAttitudeError(const KAttitudeQuat *current, const KAttitudeQuat *target, float error[3])
+static void KAttitudeControl_GetAttitudeError(const KQuat *current, const KQuat *target, float error[3])
 {
-    const float cw = current->w;
-    const float cx = -current->x;
-    const float cy = -current->y;
-    const float cz = -current->z;
-    float ew = cw * target->w - cx * target->x - cy * target->y - cz * target->z;
-    float ex = cw * target->x + cx * target->w + cy * target->z - cz * target->y;
-    float ey = cw * target->y + cy * target->w + cz * target->x - cx * target->z;
-    float ez = cw * target->z + cz * target->w + cx * target->y - cy * target->x;
-
-    // q와 -q는 같은 자세다. w가 음수면 반대로 크게 도는 쪽이므로 짧은 쪽(180° 이하)으로 뒤집는다.
-    if (ew < 0.0f)
-    {
-        ew = -ew;
-        ex = -ex;
-        ey = -ey;
-        ez = -ez;
-    }
-    const float norm = sqrtf(ex * ex + ey * ey + ez * ez);
-    const float scale = norm > K_ATT_CONTROL_MIN_ERROR_NORM ? 2.0f * atan2f(norm, ew) / norm : 2.0f;
-    error[K_ATT_CONTROL_ROLL] = scale * ex;
-    error[K_ATT_CONTROL_PITCH] = scale * ey;
-    error[K_ATT_CONTROL_YAW] = scale * ez;
+    const KQuat inverse = KMath_QuatConjugate(current);
+    const KQuat errorQuat = KMath_QuatMultiply(&inverse, target);
+    // 회전 벡터의 x, y, z가 그대로 roll, pitch, yaw 축 오차다.
+    KMath_QuatToRotationVector(&errorQuat, error);
 }
 
 void KAttitudeControl_Reset(void)
@@ -103,7 +79,7 @@ void KAttitudeControl_Reset(void)
     pids[K_ATT_CONTROL_YAW].kd = K_ATT_CONTROL_YAW_D;
 }
 
-void KAttitudeControl_Update(const KAttitudeControlTarget *target, const KAttitudeQuat *attitude, const float rate[3],
+void KAttitudeControl_Update(const KAttitudeControlTarget *target, const KQuat *attitude, const float rate[3],
                              const float dt, float outputs[K_MOTOR_COUNT], float axisOutputs[3])
 {
     /* 축별 계수 (roll, pitch, yaw). 실제 배치: M1 뒤왼쪽 반시계, M2 앞왼쪽 시계, M3 뒤오른쪽 시계, M4 앞오른쪽 반시계.
@@ -129,7 +105,8 @@ void KAttitudeControl_Update(const KAttitudeControlTarget *target, const KAttitu
     KAttitudeControl_GetAttitudeError(attitude, &target->attitude, error);
     for (uint8_t axis = 0; axis < K_ATT_CONTROL_AXIS_COUNT; axis++)
     {
-        float rateTarget = KAttitudeControl_Clamp(K_ATT_CONTROL_ANGLE_P * error[axis], -K_ATT_CONTROL_MAX_RATE, K_ATT_CONTROL_MAX_RATE);
+        float rateTarget =
+            KMath_Clamp(K_ATT_CONTROL_ANGLE_P * error[axis], -K_ATT_CONTROL_MAX_RATE, K_ATT_CONTROL_MAX_RATE);
         if (axis == K_ATT_CONTROL_YAW)
         {
             rateTarget += target->yawRate;
@@ -146,6 +123,6 @@ void KAttitudeControl_Update(const KAttitudeControlTarget *target, const KAttitu
         {
             mixed += MIX[motor][axis] * axisOutputs[axis];
         }
-        outputs[motor] = KAttitudeControl_Clamp(target->throttle + mixed, 0.0f, 1.0f);
+        outputs[motor] = KMath_Clamp(target->throttle + mixed, 0.0f, 1.0f);
     }
 }
