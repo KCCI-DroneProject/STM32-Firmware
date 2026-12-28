@@ -20,6 +20,7 @@ typedef struct
     bool calibrated;    // 정지 보정이 끝나기 전에는 attitude가 의미 없다
     float throttle;     // 제어기에 넣은 스로틀(0~1)
     KArmState armState;
+    bool flying; // 이륙했다고 본 상태. 이때만 제어기가 적분한다
     /* 제어기가 계산한 M1~M4 DShot 값. ARMING/ARMED일 때만 모터로 보낸다. */
     uint16_t motorOutputs[K_MOTOR_COUNT];
     /* roll, pitch, yaw 축이 모터에 더하고 뺀 크기(DShot 값). 믹서 계수 +1인 모터에 더해진다. */

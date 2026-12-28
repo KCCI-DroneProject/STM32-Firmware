@@ -23,6 +23,8 @@
 #define K_FLIGHT_STILL_GYRO_STD 0.010f
 #define K_FLIGHT_MILLI          1000.0f
 #define K_FLIGHT_PERCENT        100.0f
+// TODO: 제자리 비행 스로틀을 모르므로 ArduPilot 기본값(MOT_THST_HOVER 35%)의 절반으로 둔다, 테더 시험에서 재면 그 절반으로 바꾼다
+#define K_FLIGHT_TAKEOFF_THROTTLE_PERCENT 18.0f
 /* 수평 보정이 이보다 크면 바닥이 기울었거나 보드가 잘못 붙은 것으로 보고 거부한다. (ArduPilot 수평 보정 한계 10도) */
 #define K_FLIGHT_MAX_TRIM_DEG   10.0f
 #define K_FLIGHT_RAD_TO_DEG     57.29578f
@@ -245,8 +247,19 @@ static bool KFlight_Compute(KFlightState *state, const float throttle, const boo
     KAttitude_Update(&data, K_FLIGHT_DT);
     KAttitude_GetQuat(&state->attitude);
 
+    // ArduPilot처럼 이 스로틀을 넘어야 이륙으로 본다. 고도 센서가 없어 공중인지 알 수 없으므로,
+    // 내려가려고 스로틀을 줄여도 적분이 갑자기 사라지지 않게 스로틀 0이나 해제 전까지 비행 상태를 유지한다.
+    if (state->armState != K_ARM_ARMED || throttle <= 0.0f)
+    {
+        state->flying = false;
+    }
+    else if (throttle >= K_FLIGHT_TAKEOFF_THROTTLE_PERCENT / K_FLIGHT_PERCENT)
+    {
+        state->flying = true;
+    }
+
     // 지금은 수평 유지만 목표로 한다. 목표 쿼터니언은 나중에 컨트롤러(Jetson)에서 받는다.
-    KAttitudeControlTarget target = {.throttle = throttle, .yawRate = 0.0f};
+    KAttitudeControlTarget target = {.throttle = throttle, .yawRate = 0.0f, .integrate = state->flying};
     KFlight_GetLevelAttitude(&state->attitude, &target.attitude);
     float rate[K_FLIGHT_AXIS_COUNT] = {
         data.gyroX - gyroBias[0],
