@@ -46,7 +46,9 @@ static inline KQuat KMath_QuatNormalize(const KQuat *q)
     {
         return (KQuat){.w = 1.0f};
     }
-    return (KQuat){.w = q->w / norm, .x = q->x / norm, .y = q->y / norm, .z = q->z / norm};
+    // 나눗셈(Cortex-M7에서 약 14사이클)을 한 번만 하고 나머지는 곱셈으로 한다.
+    const float inverse = 1.0f / norm;
+    return (KQuat){.w = q->w * inverse, .x = q->x * inverse, .y = q->y * inverse, .z = q->z * inverse};
 }
 
 /* 벡터를 단위 쿼터니언 q로 돌린다: q ⊗ v ⊗ q*.
