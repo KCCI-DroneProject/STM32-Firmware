@@ -13,7 +13,7 @@
 | `Drivers/`, `Middlewares/`, `startup_*.s`, `*.ld` | HAL·CMSIS·FreeRTOS·스타트업·링커 | 요청이 없으면 수정하지 않는다 |
 | `KCCI-Drone.ioc` | CubeMX 설정 | 직접 편집하지 않는다 |
 
-- 터미널 명령은 `K-Drone/Commands/Src/K<이름>Cmd.c`에 `K_COMMAND_GROUP`과 `K_COMMAND`(Debug 전용) 또는 `K_RELEASE_COMMAND`(Release에도 포함)로 정의한다(`KCmd.h`). 자동 등록되며 헤더는 만들지 않는다. 지금은 시험을 위해 `motor` 그룹과 `sys dfu`를 뺀 모든 명령이 Release에도 들어가 있다.
+- 터미널 명령은 `K-Drone/Commands/Src/K<이름>Cmd.c`에 `K_COMMAND_GROUP`과 `K_COMMAND`(Debug 전용) 또는 `K_RELEASE_COMMAND`(Release에도 포함)로 정의한다(`KCmd.h`). 자동 등록되며 헤더는 만들지 않는다. 지금은 시험을 위해 `motor` 그룹, `ctrl arm`, `sys dfu`를 뺀 모든 명령이 Release에도 들어가 있다.
 - `K-Drone/` 폴더는 `CMakeLists.txt`의 `KDRONE_SOURCES`(소스, `폴더/*.c` 형태), `KDRONE_INCLUDE_DIRS`(헤더) 목록에 등록한다. 등록된 소스 폴더 안의 `.c`는 자동 포함되므로 파일 추가 때는 CMake를 수정하지 않고, 새 폴더를 만들 때만 목록에 추가한다.
 - 미리 컴파일할 표준 헤더(PCH)는 `CMakeLists.txt`의 `target_precompile_headers`에 추가한다. 프로젝트 헤더는 넣지 않는다.
 
