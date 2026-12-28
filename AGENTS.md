@@ -8,7 +8,7 @@
 ## 폴더 구조
 | 경로 | 내용 | 수정 |
 | --- | --- | --- |
-| `K-Drone/` | 직접 작성하는 코드 (`App`, `Command`, `System`, `Drivers`, `Flight`, `Utils`)와 문서 (`Docs`) | 자유 |
+| `K-Drone/` | 직접 작성하는 코드 (`App`, `Command`, `System`, `Drivers`, `Flight`, `Tasks`, `Utils`)와 문서 (`Docs`) | 자유 |
 | `Core/` | CubeMX 생성 코드 | `USER CODE BEGIN` ~ `END` 블록 안에서만 |
 | `Drivers/`, `Middlewares/`, `startup_*.s`, `*.ld` | HAL·CMSIS·FreeRTOS·스타트업·링커 | 요청이 없으면 수정하지 않는다 |
 | `KCCI-Drone.ioc` | CubeMX 설정 | 직접 편집하지 않는다 |
@@ -80,6 +80,7 @@ int KPoint_GetXPos(void)
 - 큐·뮤텍스 등은 그것을 쓰는 모듈의 `.c`에서 정적 메모리(`cb_mem`, `mq_mem`)를 넘겨 초기화 때 한 번 만든다. 다른 모듈은 핸들 대신 그 모듈의 함수로 접근한다. 실행 중에 생성·삭제하지 않는다.
 - 스케줄러 시작 전에 FreeRTOS 객체를 만들면 `osKernelStart()`까지 인터럽트가 막혀 `HAL_Delay`가 끝나지 않는다. `KApp_Init()`에서는 다른 초기화 뒤에 만들거나, 태스크 시작 부분에서 만든다.
 - 태스크 진입 함수는 CubeMX에서 `As weak`로 생성하고 `K-Drone/`에 같은 이름으로 구현한다. 이름이 다르면 오류 없이 빈 태스크가 실행되므로 주의한다.
+- 새 태스크는 `K-Drone/Tasks/Src/K<이름>Task.c`에 주기와 루프만 두고, 계산과 상태는 기능 모듈(`Flight/` 등)의 함수를 불러 처리한다. 파일 첫 주석에 우선순위, 스택, 주기, 하는 일을 적는다. (`KApp_Task`, `KMotor_Task`는 아직 각 모듈 파일에 있다)
 - 인터럽트 핸들러(ISR)와 콜백에서는 블로킹 호출, `HAL_Delay`, 긴 연산을 하지 않는다. FreeRTOS API는 `FromISR` 버전을 사용한다.
 - 태스크에서 `HAL_Delay` 대신 `osDelay`/`vTaskDelay`를 사용한다. 태스크 간 공유 데이터는 큐·뮤텍스 등으로 보호한다.
 - 핀·주변장치 설정은 CubeMX(`.ioc`)에서 바꾸는 것이 원칙이다. 코드로 바꿔야 하면 이유를 보고한다.
