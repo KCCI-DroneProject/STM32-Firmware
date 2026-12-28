@@ -2,11 +2,14 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "KArming.h"
 #include "KAttitude.h"
 #include "KMotor.h"
 
 /* 비행 태스크 주기. 자세 적분과 제어기 dt도 이 값으로 계산한다. */
 #define K_FLIGHT_PERIOD_MS 1U
+// TODO: 벤치 시험을 위해 스로틀을 50%로 제한한다, 테더 시험에서 제자리 비행 스로틀을 확인하면 올린다
+#define K_FLIGHT_MAX_THROTTLE_PERCENT 50
 
 /* 비행 태스크가 1ms마다 갱신하는 상태. */
 typedef struct
@@ -16,14 +19,24 @@ typedef struct
     uint32_t lateCount; // 1ms 주기를 넘겨 바로 다음 주기를 실행한 횟수
     bool calibrated;    // 정지 보정이 끝나기 전에는 attitude가 의미 없다
     float throttle;     // 제어기에 넣은 스로틀(0~1)
-    /* 제어기가 계산한 M1~M4 DShot 값. 아직 모터로 보내지 않는다. */
+    KArmState armState;
+    /* 제어기가 계산한 M1~M4 DShot 값. ARMING/ARMED일 때만 모터로 보낸다. */
     uint16_t motorOutputs[K_MOTOR_COUNT];
     /* roll, pitch, yaw 축이 모터에 더하고 뺀 크기(DShot 값). 믹서 계수 +1인 모터에 더해진다. */
     int16_t axisOutputs[3];
 } KFlightState;
 
-/* 제어기 계산에 쓸 스로틀(0~1)을 정한다. 0이면 계산 값도 0이고 적분을 비운다. */
+/* 제어기에 쓸 스로틀(0~1, K_FLIGHT_MAX_THROTTLE_PERCENT까지)을 정한다. 0이면 적분을 비운다.
+   시동 중에는 이 입력이 500ms 동안 없으면 해제되므로 계속 다시 불러야 한다. */
 void KFlight_SetThrottle(float throttle);
+
+/* 시동과 해제를 요청한다. 실제 검사와 전환은 비행 태스크가 하고 결과는 로그로 남긴다.
+   시동 요청도 스로틀 입력으로 보아 입력 타임아웃을 다시 센다. */
+void KFlight_RequestArm(void);
+void KFlight_RequestDisarm(void);
+
+/* ARMING 또는 ARMED이면 true. CLI 모터 시험을 막는 데 쓴다. */
+bool KFlight_IsArmed(void);
 
 /* 다른 태스크에서 최신 상태를 복사해 간다. */
 void KFlight_GetState(KFlightState *state);
