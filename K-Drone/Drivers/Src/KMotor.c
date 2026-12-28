@@ -12,7 +12,8 @@ typedef enum
 {
     MOTOR_IDLE,
     MOTOR_READY,
-    MOTOR_RUNNING
+    MOTOR_RUNNING,
+    MOTOR_STOPPING // KMotor_Update가 정지 프레임을 보내는 중
 } MotorState;
 
 typedef struct
@@ -26,6 +27,7 @@ static StaticSemaphore_t motorMutexBuffer;
 static SemaphoreHandle_t motorMutex;
 static MotorState state;
 static TickType_t readyStart;
+static TickType_t stopStart;
 static TickType_t lastFrame;
 static KMotorTimer timers[K_MOTOR_COUNT];
 static bool frameChanged;
@@ -83,11 +85,23 @@ static bool KMotor_StopAllLocked(void)
     return true;
 }
 
+/* KMotor_Update(비행 태스크)에서 쓰는 정지. 기다리지 않고 정지 상태로 바꾼 뒤 주기마다 정지 프레임을 보낸다. */
+static void KMotor_BeginStopLocked(void)
+{
+    memset(requested, 0, sizeof(requested));
+    frameChanged = false;
+    continuous = false;
+    KDShot_BuildFrame(stopped);
+    state = MOTOR_STOPPING;
+    stopStart = xTaskGetTickCount();
+    lastFrame = stopStart - pdMS_TO_TICKS(K_MOTOR_FRAME_MS);
+}
+
 static bool KMotor_Apply(const KMotorId first, const uint16_t *const outputs, const uint8_t count,
                          const uint32_t durationMs)
 {
-    if ((unsigned)first >= K_MOTOR_COUNT || count > K_MOTOR_COUNT - first || continuous || outputs == NULL ||
-        durationMs == 0U || durationMs > K_MOTOR_MAX_MS)
+    if (state == MOTOR_STOPPING || (unsigned)first >= K_MOTOR_COUNT || count > K_MOTOR_COUNT - first || continuous ||
+        outputs == NULL || durationMs == 0U || durationMs > K_MOTOR_MAX_MS)
     {
         (void)KMotor_StopAllLocked();
         return false;
@@ -129,30 +143,46 @@ static bool KMotor_Apply(const KMotorId first, const uint16_t *const outputs, co
     return true;
 }
 
-static void KMotor_Update(void)
+static void KMotor_UpdateLocked(void)
 {
     if (state == MOTOR_IDLE)
     {
         return;
     }
+    const TickType_t now = xTaskGetTickCount();
+    if (state == MOTOR_STOPPING)
+    {
+        if (now - stopStart >= pdMS_TO_TICKS(K_MOTOR_STOP_MS))
+        {
+            KMotor_Disable();
+        }
+        else if (now - lastFrame >= pdMS_TO_TICKS(K_MOTOR_FRAME_MS))
+        {
+            lastFrame = now;
+            if (!KDShot_SendFrame())
+            {
+                KMotor_Disable();
+            }
+        }
+        return;
+    }
 #if K_DEBUG
     if (!KUsb_IsOpen())
     {
-        (void)KMotor_StopAllLocked();
+        KMotor_BeginStopLocked();
         return;
     }
 #endif
-    const TickType_t now = xTaskGetTickCount();
-    /* 모터 태스크가 오래 멈췄다면 이전 명령으로 모터를 다시 구동하지 않는다. */
+    /* 비행 태스크가 오래 멈췄다면 이전 명령으로 모터를 다시 구동하지 않는다. */
     if (now - lastFrame > pdMS_TO_TICKS(K_MOTOR_MAX_GAP_MS))
     {
-        (void)KMotor_StopAllLocked();
+        KMotor_BeginStopLocked();
         KLOG_ERROR("DShot update timeout");
         return;
     }
     if (KMotor_LinkExpired(now))
     {
-        (void)KMotor_StopAllLocked();
+        KMotor_BeginStopLocked();
         KLOG_ERROR("DShot link timeout");
         return;
     }
@@ -168,10 +198,8 @@ static void KMotor_Update(void)
         }
         if (!KMotor_HasOutput())
         {
-            if (KMotor_StopAllLocked())
-            {
-                KLOG_INFO("DShot300 transmission complete");
-            }
+            KMotor_BeginStopLocked();
+            KLOG_INFO("DShot300 transmission complete");
             return;
         }
     }
@@ -349,21 +377,20 @@ bool KMotor_DriveOutputs(const uint16_t outputs[K_MOTOR_COUNT], bool *const runn
     return true;
 }
 
-void KMotor_Task(void *argument)
+void KMotor_Init(void)
 {
-    (void)argument;
-
     // 생성 전에는 구동 명령을 거부한다.
     motorMutex = xSemaphoreCreateMutexStatic(&motorMutexBuffer);
     configASSERT(motorMutex != NULL);
+}
 
-    while (1)
+void KMotor_Update(void)
+{
+    /* 비행 태스크는 기다리지 않는다. CLI가 뮤텍스를 잡고 있으면(블로킹 정지 중 최대 K_MOTOR_STOP_MS) 이번 주기를 건너뛴다. */
+    if (motorMutex == NULL || xSemaphoreTake(motorMutex, 0) != pdTRUE)
     {
-        if (KMotor_Lock())
-        {
-            KMotor_Update();
-            xSemaphoreGive(motorMutex);
-        }
-        vTaskDelay(pdMS_TO_TICKS(K_MOTOR_PERIOD_MS));
+        return;
     }
+    KMotor_UpdateLocked();
+    xSemaphoreGive(motorMutex);
 }

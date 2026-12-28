@@ -26,4 +26,7 @@ bool KMotor_Arm(void);
 bool KMotor_Drive(uint16_t throttle, bool *running);
 /* M1~M4 순서로 갱신한다. 준비 중에는 모두 아이들 값만 허용하며 개별 정지는 유지된다. */
 bool KMotor_DriveOutputs(const uint16_t outputs[K_MOTOR_COUNT], bool *running);
-void KMotor_Task(void *argument);
+/* 뮤텍스를 만든다. KApp_Init에서 다른 초기화가 끝난 뒤 부른다. 부르기 전에는 모든 명령을 거부한다. */
+void KMotor_Init(void);
+/* 비행 태스크에서 1ms마다 부른다. 2ms마다 DShot 프레임을 보내고 타임아웃·시험 종료를 확인한다. 블로킹하지 않는다. */
+void KMotor_Update(void);
