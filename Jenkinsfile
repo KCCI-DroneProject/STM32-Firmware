@@ -13,7 +13,7 @@ kdronePipeline(
         cmake --preset Release
         cmake --build --preset Release
     ''',
-    artifacts: 'build/*/KCCI-Drone.elf, build/*/KCCI-Drone.map',
+    upload: 'build/*/KCCI-Drone.elf, build/*/KCCI-Drone.map',
     // CubeMX가 만든 HAL, 미들웨어 경고는 뺀다.
     warningExcludes: ['.*/Drivers/.*', '.*/Middlewares/.*']
 )
