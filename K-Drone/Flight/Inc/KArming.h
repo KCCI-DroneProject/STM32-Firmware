@@ -18,7 +18,8 @@ typedef struct
     KArmState state;
     bool calibrated;
     bool leveling;          // 수평 보정을 재는 중
-    uint16_t imuFailStreak; // 연속 IMU 읽기 실패 횟수
+    bool imuFailing;        // 마지막 IMU 읽기가 실패했다
+    uint32_t imuAgeMs;      // 마지막으로 IMU를 읽은 뒤 지난 시간
     KQuat attitude;
     float throttle;          // 0~1
     uint32_t throttleAgeMs;  // 마지막 스로틀 입력 뒤 지난 시간

@@ -59,7 +59,8 @@ static bool sharedDisarmRequest;
 static bool sharedLevelRequest;
 
 /* 시동 처리 상태. 비행 태스크에서만 쓴다. */
-static uint16_t imuFailStreak;
+static bool imuFailing;              // 마지막 IMU 읽기가 실패했다
+static TickType_t lastImuTick;       // 마지막으로 IMU를 읽은 시각
 static TickType_t zeroThrottleStart; // ARMED에서 스로틀 0이 시작된 시각
 static bool armPending;              // 모터 뮤텍스를 못 잡아 다음 주기에 다시 시동한다
 static bool stopPending;             // 모터 뮤텍스를 못 잡아 다음 주기에 다시 정지한다
@@ -187,7 +188,7 @@ static void KFlight_StartLevel(const KFlightState *state)
         KLOG_WARN("level rejected: not calibrated");
         return;
     }
-    if (imuFailStreak > 0U)
+    if (imuFailing)
     {
         KLOG_WARN("level rejected: IMU read fail");
         return;
@@ -236,10 +237,11 @@ static bool KFlight_Compute(KFlightState *state, const float throttle)
     if (!KImu_Read(K_FLIGHT_IMU, &data))
     {
         state->failCount++;
-        imuFailStreak++;
+        imuFailing = true;
         return false;
     }
-    imuFailStreak = 0;
+    imuFailing = false;
+    lastImuTick = xTaskGetTickCount();
     if (!state->calibrated)
     {
         state->calibrated = KFlight_Calibrate(&data);
@@ -367,7 +369,8 @@ static void KFlight_UpdateArming(KFlightState *state, const bool updated, const 
         .state = state->armState,
         .calibrated = state->calibrated,
         .leveling = leveling,
-        .imuFailStreak = imuFailStreak,
+        .imuFailing = imuFailing,
+        .imuAgeMs = KFlight_ElapsedMs(now, lastImuTick),
         .attitude = state->attitude,
         .throttle = throttle,
         .throttleAgeMs = KFlight_ElapsedMs(now, throttleTick),
@@ -390,7 +393,7 @@ static void KFlight_UpdateArming(KFlightState *state, const bool updated, const 
         KFlight_Disarm(state, reason);
         return;
     }
-    // IMU를 못 읽은 주기에는 보내지 않는다. 연속으로 실패하면 위에서 해제하고, 그 사이는 모터 link timeout이 지킨다.
+    // IMU를 못 읽은 주기에는 보내지 않는다. 실패가 이어지면 위에서 해제하고, 그 사이는 모터 link timeout이 지킨다.
     if (!updated)
     {
         return;
