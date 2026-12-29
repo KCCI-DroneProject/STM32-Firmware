@@ -1,9 +1,9 @@
 #include "KFlight.h"
 
 #include <math.h>
-#include <string.h>
 #include "FreeRTOS.h"
 #include "KAttitudeControl.h"
+#include "KCalibration.h"
 #include "KDefine.h"
 #include "KImu.h"
 #include "KImuFilter.h"
@@ -18,32 +18,11 @@
 #define K_FLIGHT_DT             (1.0f / K_FLIGHT_SAMPLE_HZ)
 /* ArduPilot 기본값(INS_GYRO_FILTER, INS_ACCEL_FILTER). 모터 진동(100Hz 이상)을 1/25 이하로 줄이고 약 10ms 늦어진다. */
 #define K_FLIGHT_FILTER_HZ      20.0f
-#define K_FLIGHT_CALIB_COUNT    1000U
 #define K_FLIGHT_AXIS_COUNT     3
-/* 보정 중 자이로 표준편차가 이보다 크면 움직인 것으로 보고 다시 모은다. (정지 때 BMI270은 4~5 mrad/s) */
-#define K_FLIGHT_STILL_GYRO_STD 0.010f
-#define K_FLIGHT_MILLI          1000.0f
 #define K_FLIGHT_PERCENT        100.0f
 /* 제자리 비행 스로틀의 이 비율을 넘어야 이륙으로 본다. (ArduPilot get_non_takeoff_throttle) */
 #define K_FLIGHT_TAKEOFF_HOVER_RATIO 0.5f
-/* 수평 보정이 이보다 크면 바닥이 기울었거나 보드가 잘못 붙은 것으로 보고 거부한다. (ArduPilot 수평 보정 한계 10도) */
-#define K_FLIGHT_MAX_TRIM_DEG   10.0f
-#define K_FLIGHT_CENTI          100.0f
-/* 수평 보정 로그는 정수만 쓴다. (nano.specs printf는 float을 지원하지 않는다) */
-#define K_FLIGHT_TRIM_SCALE     1000000.0f
 
-/* 정지 상태 평균을 모으는 결과 */
-typedef enum
-{
-    K_FLIGHT_STILL_COLLECTING,
-    K_FLIGHT_STILL_MOVING,
-    K_FLIGHT_STILL_DONE
-} KFlightStillResult;
-
-/* 정지 보정과 수평 보정이 함께 쓰는 평균 상태. 비행 태스크에서만 쓴다. */
-static KImuData calibSum;
-static float gyroSquareSum[K_FLIGHT_AXIS_COUNT];
-static uint16_t calibCount;
 /* 보정 때 잡은 자이로 오프셋. 제어기에 넘길 각속도에서 뺀다. */
 static float gyroBias[K_FLIGHT_AXIS_COUNT];
 
@@ -66,65 +45,12 @@ static bool armPending;              // 모터 뮤텍스를 못 잡아 다음 �
 static bool stopPending;             // 모터 뮤텍스를 못 잡아 다음 주기에 다시 정지한다
 static bool leveling;                // 수평 보정을 재는 중. 비행 태스크에서만 쓴다.
 
-static void KFlight_ResetCalibration(void)
-{
-    memset(&calibSum, 0, sizeof(calibSum));
-    memset(gyroSquareSum, 0, sizeof(gyroSquareSum));
-    calibCount = 0;
-}
-
-/* IMU를 1초 동안 모아 평균을 낸다. 다 모았으면 DONE과 평균을, 그 사이 자이로가 흔들렸으면 MOVING을 돌려준다.
-   DONE이나 MOVING이면 모은 값을 비워 다음 호출부터 다시 모은다. */
-static KFlightStillResult KFlight_CollectStill(const KImuData *data, KImuData *average)
-{
-    calibSum.accX += data->accX;
-    calibSum.accY += data->accY;
-    calibSum.accZ += data->accZ;
-    calibSum.gyroX += data->gyroX;
-    calibSum.gyroY += data->gyroY;
-    calibSum.gyroZ += data->gyroZ;
-    gyroSquareSum[0] += data->gyroX * data->gyroX;
-    gyroSquareSum[1] += data->gyroY * data->gyroY;
-    gyroSquareSum[2] += data->gyroZ * data->gyroZ;
-    calibCount++;
-    if (calibCount < K_FLIGHT_CALIB_COUNT)
-    {
-        return K_FLIGHT_STILL_COLLECTING;
-    }
-
-    const float count = (float)K_FLIGHT_CALIB_COUNT;
-    *average = (KImuData){
-        .accX = calibSum.accX / count,
-        .accY = calibSum.accY / count,
-        .accZ = calibSum.accZ / count,
-        .gyroX = calibSum.gyroX / count,
-        .gyroY = calibSum.gyroY / count,
-        .gyroZ = calibSum.gyroZ / count,
-    };
-
-    // 분산 = 제곱 평균 - 평균 제곱. 자이로는 0 근처라 float에서도 작은 분산이 남는다.
-    const float averageGyro[K_FLIGHT_AXIS_COUNT] = {average->gyroX, average->gyroY, average->gyroZ};
-    float maxGyroStd = 0.0f;
-    for (uint8_t axis = 0; axis < K_FLIGHT_AXIS_COUNT; axis++)
-    {
-        const float variance = gyroSquareSum[axis] / count - averageGyro[axis] * averageGyro[axis];
-        maxGyroStd = fmaxf(maxGyroStd, sqrtf(fmaxf(variance, 0.0f)));
-    }
-    KFlight_ResetCalibration();
-    if (maxGyroStd > K_FLIGHT_STILL_GYRO_STD)
-    {
-        KLOG_WARN("moving (gyro std %d mrad/s), keep still", (int)(maxGyroStd * K_FLIGHT_MILLI));
-        return K_FLIGHT_STILL_MOVING;
-    }
-    return K_FLIGHT_STILL_DONE;
-}
-
 /* 1초 동안 모은 정지 상태 평균으로 자이로 오프셋과 처음 기울기를 잡는다. 끝나면 true.
    보정 중에 기체를 만지면 오프셋이 틀어져 roll/pitch가 어긋나고 yaw가 계속 흐르므로, 자이로가 흔들렸으면 처음부터 다시 모은다. */
 static bool KFlight_Calibrate(const KImuData *data)
 {
     KImuData average;
-    if (KFlight_CollectStill(data, &average) != K_FLIGHT_STILL_DONE)
+    if (KCalibration_CollectStill(data, &average) != K_CALIBRATION_DONE)
     {
         return false;
     }
@@ -137,37 +63,6 @@ static bool KFlight_Calibrate(const KImuData *data)
     KImuFilter_Reset(K_FLIGHT_SAMPLE_HZ, K_FLIGHT_FILTER_HZ, &average);
     KLOG_INFO("attitude calibrated");
     return true;
-}
-
-/* 수평 바닥에서 모은 가속도 평균으로 수평 보정을 구해 적용한다.
-   보정은 기체의 아래 축 (0, 0, 1)을 보드가 잰 아래 방향 d로 돌리는 가장 짧은 회전이다: (1 + d·z, z × d)를 정규화 */
-static void KFlight_ApplyLevel(const KImuData *average)
-{
-    const float norm = sqrtf(average->accX * average->accX + average->accY * average->accY +
-                             average->accZ * average->accZ);
-    if (norm <= 0.0f)
-    {
-        KLOG_WARN("level rejected: no gravity");
-        return;
-    }
-    // 가속도 센서는 중력을 받치는 힘(위쪽)을 재므로 부호를 바꿔 아래 방향으로 만든다.
-    const float downX = -average->accX / norm;
-    const float downY = -average->accY / norm;
-    const float downZ = -average->accZ / norm;
-    const float angleDeg = acosf(KMath_Clamp(downZ, -1.0f, 1.0f)) * K_MATH_RAD_TO_DEG;
-    if (angleDeg > K_FLIGHT_MAX_TRIM_DEG)
-    {
-        KLOG_WARN("level rejected: %d deg over limit", (int)lroundf(angleDeg));
-        return;
-    }
-
-    // 기울기 10도 이하라 w가 0이 되지 않는다.
-    const KQuat shortest = {.w = 1.0f + downZ, .x = -downY, .y = downX, .z = 0.0f};
-    const KQuat trim = KMath_QuatNormalize(&shortest);
-    KAttitude_SetTrim(&trim);
-    KLOG_INFO("LEVEL,%ld,%ld,%ld,%ld,angle=%ld", lroundf(trim.w * K_FLIGHT_TRIM_SCALE),
-              lroundf(trim.x * K_FLIGHT_TRIM_SCALE), lroundf(trim.y * K_FLIGHT_TRIM_SCALE),
-              lroundf(trim.z * K_FLIGHT_TRIM_SCALE), lroundf(angleDeg * K_FLIGHT_CENTI));
 }
 
 /* 수평 보정 요청을 검사해 재기 시작한다. 정지 보정 중이거나 IMU를 못 읽어도 거부 이유가 남도록 IMU를 읽기 전에 부른다. */
@@ -205,17 +100,21 @@ static void KFlight_UpdateLevel(const KImuData *data)
         return;
     }
     KImuData average;
-    switch (KFlight_CollectStill(data, &average))
+    KQuat trim;
+    switch (KCalibration_CollectStill(data, &average))
     {
-    case K_FLIGHT_STILL_DONE:
+    case K_CALIBRATION_DONE:
         leveling = false;
-        KFlight_ApplyLevel(&average);
+        if (KCalibration_GetLevelTrim(&average, &trim))
+        {
+            KAttitude_SetTrim(&trim);
+        }
         break;
-    case K_FLIGHT_STILL_MOVING:
+    case K_CALIBRATION_MOVING:
         leveling = false;
         KLOG_WARN("level rejected: moving");
         break;
-    case K_FLIGHT_STILL_COLLECTING:
+    case K_CALIBRATION_COLLECTING:
     default:
         break;
     }
