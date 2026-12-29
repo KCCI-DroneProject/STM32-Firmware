@@ -8,6 +8,7 @@
 #include "KImu.h"
 #include "KImuFilter.h"
 #include "KLogger.h"
+#include "KMath.h"
 #include "task.h"
 
 /* 자세 추정에는 정지 노이즈가 가장 낮은 BMI270을 쓴다. (BMI088 자이로 std 8~11, BMI270 4 mrad/s) */
@@ -23,11 +24,10 @@
 #define K_FLIGHT_STILL_GYRO_STD 0.010f
 #define K_FLIGHT_MILLI          1000.0f
 #define K_FLIGHT_PERCENT        100.0f
-// TODO: 제자리 비행 스로틀을 모르므로 ArduPilot 기본값(MOT_THST_HOVER 35%)의 절반으로 둔다, 테더 시험에서 재면 그 절반으로 바꾼다
-#define K_FLIGHT_TAKEOFF_THROTTLE_PERCENT 18.0f
+/* 제자리 비행 스로틀의 이 비율을 넘어야 이륙으로 본다. (ArduPilot get_non_takeoff_throttle) */
+#define K_FLIGHT_TAKEOFF_HOVER_RATIO 0.5f
 /* 수평 보정이 이보다 크면 바닥이 기울었거나 보드가 잘못 붙은 것으로 보고 거부한다. (ArduPilot 수평 보정 한계 10도) */
 #define K_FLIGHT_MAX_TRIM_DEG   10.0f
-#define K_FLIGHT_RAD_TO_DEG     57.29578f
 #define K_FLIGHT_CENTI          100.0f
 /* 수평 보정 로그는 정수만 쓴다. (nano.specs printf는 float을 지원하지 않는다) */
 #define K_FLIGHT_TRIM_SCALE     1000000.0f
@@ -153,20 +153,20 @@ static void KFlight_ApplyLevel(const KImuData *average)
     const float downX = -average->accX / norm;
     const float downY = -average->accY / norm;
     const float downZ = -average->accZ / norm;
-    const float angleDeg = acosf(fminf(fmaxf(downZ, -1.0f), 1.0f)) * K_FLIGHT_RAD_TO_DEG;
+    const float angleDeg = acosf(KMath_Clamp(downZ, -1.0f, 1.0f)) * K_MATH_RAD_TO_DEG;
     if (angleDeg > K_FLIGHT_MAX_TRIM_DEG)
     {
         KLOG_WARN("level rejected: %d deg over limit", (int)lroundf(angleDeg));
         return;
     }
 
-    const KAttitudeQuat trim = {.w = 1.0f + downZ, .x = -downY, .y = downX, .z = 0.0f};
+    // 기울기 10도 이하라 w가 0이 되지 않는다.
+    const KQuat shortest = {.w = 1.0f + downZ, .x = -downY, .y = downX, .z = 0.0f};
+    const KQuat trim = KMath_QuatNormalize(&shortest);
     KAttitude_SetTrim(&trim);
-    // 기울기 10도 이하라 w가 0이 되지 않는다. 로그에는 정규화한 값을 남긴다.
-    const float trimNorm = sqrtf(trim.w * trim.w + trim.x * trim.x + trim.y * trim.y);
-    KLOG_INFO("LEVEL,%ld,%ld,%ld,%ld,angle=%ld", lroundf(trim.w / trimNorm * K_FLIGHT_TRIM_SCALE),
-              lroundf(trim.x / trimNorm * K_FLIGHT_TRIM_SCALE), lroundf(trim.y / trimNorm * K_FLIGHT_TRIM_SCALE),
-              lroundf(trim.z / trimNorm * K_FLIGHT_TRIM_SCALE), lroundf(angleDeg * K_FLIGHT_CENTI));
+    KLOG_INFO("LEVEL,%ld,%ld,%ld,%ld,angle=%ld", lroundf(trim.w * K_FLIGHT_TRIM_SCALE),
+              lroundf(trim.x * K_FLIGHT_TRIM_SCALE), lroundf(trim.y * K_FLIGHT_TRIM_SCALE),
+              lroundf(trim.z * K_FLIGHT_TRIM_SCALE), lroundf(angleDeg * K_FLIGHT_CENTI));
 }
 
 /* 수평 보정 요청을 받아 재기 시작하고, 재는 중이면 이번 IMU 값을 모은다. */
@@ -212,16 +212,11 @@ static void KFlight_UpdateLevel(const KFlightState *state, const bool levelReque
 
 /* 현재 자세에서 기울기만 없앤 자세(지금 heading 그대로 수평)를 구한다.
    q = heading ⊗ 기울기로 나누면 heading은 (w, 0, 0, z)를 정규화한 것이다. 오차에 yaw 성분이 생기지 않아 yaw는 각속도만 제어한다. */
-static void KFlight_GetLevelAttitude(const KAttitudeQuat *attitude, KAttitudeQuat *level)
+static void KFlight_GetLevelAttitude(const KQuat *attitude, KQuat *level)
 {
-    const float norm = sqrtf(attitude->w * attitude->w + attitude->z * attitude->z);
-    // 정확히 뒤집힌 자세에서만 0이 된다. heading을 알 수 없으므로 북쪽 수평을 목표로 한다.
-    if (norm <= 0.0f)
-    {
-        *level = (KAttitudeQuat){.w = 1.0f};
-        return;
-    }
-    *level = (KAttitudeQuat){.w = attitude->w / norm, .z = attitude->z / norm};
+    // 정확히 뒤집힌 자세에서만 길이가 0이 된다. heading을 알 수 없으므로 북쪽 수평(회전 없음)을 목표로 한다.
+    const KQuat heading = {.w = attitude->w, .z = attitude->z};
+    *level = KMath_QuatNormalize(&heading);
 }
 
 /* IMU를 읽어 자세와 모터 출력을 계산한다. 이번 주기에 출력을 새로 계산했으면 true. */
@@ -253,7 +248,7 @@ static bool KFlight_Compute(KFlightState *state, const float throttle, const boo
     {
         state->flying = false;
     }
-    else if (throttle >= K_FLIGHT_TAKEOFF_THROTTLE_PERCENT / K_FLIGHT_PERCENT)
+    else if (throttle >= K_ATT_CONTROL_HOVER_THROTTLE * K_FLIGHT_TAKEOFF_HOVER_RATIO)
     {
         state->flying = true;
     }
@@ -270,7 +265,7 @@ static bool KFlight_Compute(KFlightState *state, const float throttle, const boo
     KAttitude_RotateToVehicle(rate);
     float outputs[K_MOTOR_COUNT];
     float axisOutputs[K_FLIGHT_AXIS_COUNT];
-    KAttitudeControl_Update(&target, &state->attitude, rate, K_FLIGHT_DT, outputs, axisOutputs);
+    state->limits = KAttitudeControl_Update(&target, &state->attitude, rate, K_FLIGHT_DT, outputs, axisOutputs);
     for (uint8_t axis = 0; axis < K_FLIGHT_AXIS_COUNT; axis++)
     {
         state->axisOutputs[axis] =
@@ -415,7 +410,7 @@ void KFlight_SetThrottle(const float throttle)
 {
     const float maxThrottle = (float)K_FLIGHT_MAX_THROTTLE_PERCENT / K_FLIGHT_PERCENT;
     taskENTER_CRITICAL();
-    sharedThrottle = fminf(fmaxf(throttle, 0.0f), maxThrottle);
+    sharedThrottle = KMath_Clamp(throttle, 0.0f, maxThrottle);
     sharedThrottleTick = xTaskGetTickCount();
     taskEXIT_CRITICAL();
 }

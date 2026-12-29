@@ -14,7 +14,7 @@
 /* 비행 태스크가 1ms마다 갱신하는 상태. */
 typedef struct
 {
-    KAttitudeQuat attitude;
+    KQuat attitude;
     uint32_t failCount; // IMU 읽기 실패 횟수
     uint32_t lateCount; // 1ms 주기를 넘겨 바로 다음 주기를 실행한 횟수
     bool calibrated;    // 정지 보정이 끝나기 전에는 attitude가 의미 없다
@@ -25,6 +25,7 @@ typedef struct
     uint16_t motorOutputs[K_MOTOR_COUNT];
     /* roll, pitch, yaw 축이 모터에 더하고 뺀 크기(DShot 값). 믹서 계수 +1인 모터에 더해진다. */
     int16_t axisOutputs[3];
+    uint8_t limits; // 출력 한계에 걸린 축 (K_ATT_CONTROL_LIMIT_*). 이 축은 적분이 커지지 않는다
 } KFlightState;
 
 /* 제어기에 쓸 스로틀(0~1, K_FLIGHT_MAX_THROTTLE_PERCENT까지)을 정한다. 0이면 적분을 비운다.

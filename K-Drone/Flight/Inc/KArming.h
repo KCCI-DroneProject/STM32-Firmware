@@ -19,7 +19,7 @@ typedef struct
     bool calibrated;
     bool leveling;          // 수평 보정을 재는 중
     uint16_t imuFailStreak; // 연속 IMU 읽기 실패 횟수
-    KAttitudeQuat attitude;
+    KQuat attitude;
     float throttle;          // 0~1
     uint32_t throttleAgeMs;  // 마지막 스로틀 입력 뒤 지난 시간
     uint32_t zeroThrottleMs; // ARMED에서 스로틀 0이 이어진 시간

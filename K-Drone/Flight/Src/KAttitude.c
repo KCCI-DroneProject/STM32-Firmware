@@ -13,35 +13,17 @@
 #define K_ATT_GRAVITY_MSS 9.80665f
 
 // TODO: 상태를 보호하지 않는다, Update와 GetQuat를 다른 태스크에서 부르게 되면 임계 구역을 추가
-/* 기체 좌표를 NED(북, 동, 아래) 좌표로 돌리는 쿼터니언 */
-static float q0 = 1.0f;
-static float q1 = 0.0f;
-static float q2 = 0.0f;
-static float q3 = 0.0f;
+/* 보드 좌표를 NED(북, 동, 아래) 좌표로 돌리는 쿼터니언 */
+static KQuat q = {.w = 1.0f};
 static float gyroBias[3];
 static float integral[3];
 /* 수평 보정: 기체 좌표를 보드 좌표로 돌리는 쿼터니언. 보드가 프레임에 살짝 기울어 붙은 만큼이다. */
-static KAttitudeQuat trim = {
+static KQuat trim = {
     .w = K_LEVEL_TRIM_W,
     .x = K_LEVEL_TRIM_X,
     .y = K_LEVEL_TRIM_Y,
     .z = K_LEVEL_TRIM_Z,
 };
-
-static void KAttitude_Normalize(void)
-{
-    const float norm = sqrtf(q0 * q0 + q1 * q1 + q2 * q2 + q3 * q3);
-    if (norm <= 0.0f)
-    {
-        q0 = 1.0f;
-        q1 = q2 = q3 = 0.0f;
-        return;
-    }
-    q0 /= norm;
-    q1 /= norm;
-    q2 /= norm;
-    q3 /= norm;
-}
 
 void KAttitude_Reset(const KImuData *stillAverage)
 {
@@ -58,11 +40,8 @@ void KAttitude_Reset(const KImuData *stillAverage)
     const float sr = sinf(roll * 0.5f);
     const float cp = cosf(pitch * 0.5f);
     const float sp = sinf(pitch * 0.5f);
-    q0 = cr * cp;
-    q1 = sr * cp;
-    q2 = cr * sp;
-    q3 = -sr * sp;
-    KAttitude_Normalize();
+    const KQuat initial = {.w = cr * cp, .x = sr * cp, .y = cr * sp, .z = -sr * sp};
+    q = KMath_QuatNormalize(&initial);
 }
 
 void KAttitude_Update(const KImuData *imu, const float dt)
@@ -83,9 +62,9 @@ void KAttitude_Update(const KImuData *imu, const float dt)
         az /= accNorm;
 
         // 현재 자세에서 예상되는 중력 방향 (NED의 아래 축을 기체 좌표로 나타낸 것)
-        const float vx = 2.0f * (q1 * q3 - q0 * q2);
-        const float vy = 2.0f * (q0 * q1 + q2 * q3);
-        const float vz = q0 * q0 - q1 * q1 - q2 * q2 + q3 * q3;
+        const float vx = 2.0f * (q.x * q.z - q.w * q.y);
+        const float vy = 2.0f * (q.w * q.x + q.y * q.z);
+        const float vz = q.w * q.w - q.x * q.x - q.y * q.y + q.z * q.z;
 
         // 측정한 방향과 예상한 방향의 외적: 예상을 측정 쪽으로 돌리는 회전축과 크기
         const float ex = ay * vz - az * vy;
@@ -102,51 +81,29 @@ void KAttitude_Update(const KImuData *imu, const float dt)
 
     // 쿼터니언 미분: dq/dt = 0.5 * q ⊗ (0, gx, gy, gz)
     const float halfDt = 0.5f * dt;
-    const float a = q0;
-    const float b = q1;
-    const float c = q2;
-    q0 += (-b * gx - c * gy - q3 * gz) * halfDt;
-    q1 += (a * gx + c * gz - q3 * gy) * halfDt;
-    q2 += (a * gy - b * gz + q3 * gx) * halfDt;
-    q3 += (a * gz + b * gy - c * gx) * halfDt;
-    KAttitude_Normalize();
+    const KQuat next = {
+        .w = q.w + (-q.x * gx - q.y * gy - q.z * gz) * halfDt,
+        .x = q.x + (q.w * gx + q.y * gz - q.z * gy) * halfDt,
+        .y = q.y + (q.w * gy - q.x * gz + q.z * gx) * halfDt,
+        .z = q.z + (q.w * gz + q.x * gy - q.y * gx) * halfDt,
+    };
+    q = KMath_QuatNormalize(&next);
 }
 
-void KAttitude_GetQuat(KAttitudeQuat *quat)
+void KAttitude_GetQuat(KQuat *quat)
 {
     // 기체→NED = 보드→NED ⊗ 기체→보드
-    quat->w = q0 * trim.w - q1 * trim.x - q2 * trim.y - q3 * trim.z;
-    quat->x = q0 * trim.x + q1 * trim.w + q2 * trim.z - q3 * trim.y;
-    quat->y = q0 * trim.y - q1 * trim.z + q2 * trim.w + q3 * trim.x;
-    quat->z = q0 * trim.z + q1 * trim.y - q2 * trim.x + q3 * trim.w;
+    *quat = KMath_QuatMultiply(&q, &trim);
 }
 
-void KAttitude_SetTrim(const KAttitudeQuat *newTrim)
+void KAttitude_SetTrim(const KQuat *newTrim)
 {
-    const float norm = sqrtf(newTrim->w * newTrim->w + newTrim->x * newTrim->x + newTrim->y * newTrim->y +
-                             newTrim->z * newTrim->z);
-    if (norm <= 0.0f)
-    {
-        return;
-    }
-    trim = (KAttitudeQuat){
-        .w = newTrim->w / norm,
-        .x = newTrim->x / norm,
-        .y = newTrim->y / norm,
-        .z = newTrim->z / norm,
-    };
+    trim = KMath_QuatNormalize(newTrim);
 }
 
 void KAttitude_RotateToVehicle(float vector[3])
 {
-    // 보드→기체는 trim의 켤레 회전이다. v' = v + w·t + u × t, t = 2(u × v), u는 켤레의 벡터 부분(-x, -y, -z)
-    const float ux = -trim.x;
-    const float uy = -trim.y;
-    const float uz = -trim.z;
-    const float tx = 2.0f * (uy * vector[2] - uz * vector[1]);
-    const float ty = 2.0f * (uz * vector[0] - ux * vector[2]);
-    const float tz = 2.0f * (ux * vector[1] - uy * vector[0]);
-    vector[0] += trim.w * tx + uy * tz - uz * ty;
-    vector[1] += trim.w * ty + uz * tx - ux * tz;
-    vector[2] += trim.w * tz + ux * ty - uy * tx;
+    // 보드→기체는 trim의 켤레 회전이다.
+    const KQuat boardToVehicle = KMath_QuatConjugate(&trim);
+    KMath_QuatRotate(&boardToVehicle, vector);
 }
