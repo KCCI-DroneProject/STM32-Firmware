@@ -1,13 +1,17 @@
 #include "KBoot.h"
 
 #include "KAppInfo.h"
+#include "KFlash.h"
 #include "stm32h7xx.h"
 
 #include <stddef.h>
+#include <string.h>
 
-/* Linker/KTestApp_FLASH.ld의 FLASH, DTCMRAM 범위와 같아야 한다. */
-#define K_APP_ADDRESS 0x08040000U
-#define K_APP_SIZE    (768U * 1024U)
+/* 앱의 시작 주소부터 앱 정보까지의 거리. 앱이 어디에 저장돼 있어도 같다. */
+#define K_APP_INFO_OFFSET (K_APP_INFO_ADDRESS - K_FLASH_APP_ADDRESS)
+#define K_ERASED_BYTE     0xFF
+
+/* Linker/KTestApp_FLASH.ld의 DTCMRAM 범위와 같아야 한다. */
 #define K_STACK_START 0x20000000U
 #define K_STACK_END   0x20020000U
 
@@ -34,16 +38,21 @@ static uint32_t KBoot_UpdateCrc(uint32_t crc, const uint8_t *data, const uint32_
     return crc;
 }
 
-/* 앱 전체가 빌드했을 때와 같은지 확인한다. */
-static bool KBoot_IsAppIntact(void)
+static const KAppInfo *KBoot_GetAppInfo(const uint32_t address)
 {
-    const uint8_t *const app = (const uint8_t *)K_APP_ADDRESS;
-    const KAppInfo *const info = (const KAppInfo *)K_APP_INFO_ADDRESS;
-    const uint32_t crcOffset = K_APP_INFO_ADDRESS + offsetof(KAppInfo, crc) - K_APP_ADDRESS;
+    return (const KAppInfo *)(address + K_APP_INFO_OFFSET);
+}
+
+/* address에 저장된 앱 전체가 빌드했을 때와 같은지 확인한다. */
+static bool KBoot_IsImageIntact(const uint32_t address)
+{
+    const uint8_t *const app = (const uint8_t *)address;
+    const KAppInfo *const info = KBoot_GetAppInfo(address);
+    const uint32_t crcOffset = K_APP_INFO_OFFSET + offsetof(KAppInfo, crc);
     const uint32_t afterCrcOffset = crcOffset + sizeof(info->crc);
 
     /* 잘못된 크기를 믿으면 앱 영역 밖까지 읽으므로 CRC보다 먼저 확인한다. */
-    if (info->size <= afterCrcOffset || info->size > K_APP_SIZE)
+    if (info->size <= afterCrcOffset || info->size > K_FLASH_APP_SIZE)
     {
         return false;
     }
@@ -58,29 +67,79 @@ static bool KBoot_IsAppIntact(void)
     return ~crc == info->crc;
 }
 
-bool KBoot_IsAppValid(void)
+/* address에 저장된 앱이 정상인지 검사한다. */
+static bool KBoot_IsImageValid(const uint32_t address)
 {
-    const uint32_t *const vectorTable = (const uint32_t *)K_APP_ADDRESS;
+    const uint32_t *const vectorTable = (const uint32_t *)address;
     const uint32_t stackPointer = vectorTable[0];
     const uint32_t entryPoint = vectorTable[1];
 
     /* 스택은 아래로 자라므로 초기값이 RAM의 끝 주소와 같아도 된다. */
     const bool isStackOk = (stackPointer > K_STACK_START) && (stackPointer <= K_STACK_END);
-    const bool isEntryOk = (entryPoint >= K_APP_ADDRESS) && (entryPoint < K_APP_ADDRESS + K_APP_SIZE);
+    /* 임시 저장 공간의 앱도 앱 자리에서 실행하도록 빌드됐으므로 범위는 address와 관계없이 앱 자리다. */
+    const bool isEntryOk =
+        (entryPoint >= K_FLASH_APP_ADDRESS) && (entryPoint < K_FLASH_APP_ADDRESS + K_FLASH_APP_SIZE);
     /* Cortex-M은 Thumb 명령만 실행하므로 함수 주소의 마지막 비트가 1이어야 한다. */
     const bool isThumb = (entryPoint & 1U) != 0U;
 
-    return isStackOk && isEntryOk && isThumb && KBoot_IsAppIntact();
+    return isStackOk && isEntryOk && isThumb && KBoot_IsImageIntact(address);
 }
+
+/* 임시 저장 공간의 앱을 앱 자리로 복사한다. size는 검사를 통과한 앱의 크기다. */
+static bool KBoot_CopyUpdate(const uint32_t size)
+{
+    for (uint32_t offset = 0; offset < size; offset += K_FLASH_SECTOR_SIZE)
+    {
+        if (!KFlash_EraseSector(K_FLASH_APP_ADDRESS + offset))
+        {
+            return false;
+        }
+    }
+
+    for (uint32_t offset = 0; offset < size; offset += K_FLASH_WRITE_SIZE)
+    {
+        const uint32_t remaining = size - offset;
+        const uint32_t length = remaining < K_FLASH_WRITE_SIZE ? remaining : K_FLASH_WRITE_SIZE;
+        /* 마지막 묶음이 32바이트보다 짧으면 남는 자리는 지워진 값으로 둔다. */
+        uint32_t data[K_FLASH_WRITE_WORDS];
+        memset(data, K_ERASED_BYTE, sizeof(data));
+        memcpy(data, (const void *)(K_FLASH_STAGING_ADDRESS + offset), length);
+        if (!KFlash_Write(K_FLASH_APP_ADDRESS + offset, data))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+void KBoot_InstallUpdate(void)
+{
+    /* 새 앱이 정상일 때만 기존 앱을 지운다. */
+    if (!KBoot_IsImageValid(K_FLASH_STAGING_ADDRESS))
+    {
+        return;
+    }
+
+    /* 복사가 잘못됐을 때 다시 시도할 수 있도록, 복사한 앱을 확인하기 전에는 새 앱을 지우지 않는다. */
+    if (!KBoot_CopyUpdate(KBoot_GetAppInfo(K_FLASH_STAGING_ADDRESS)->size) || !KBoot_IsAppValid())
+    {
+        return;
+    }
+
+    /* 첫 섹터만 지워도 검사를 통과하지 못하므로 다음 부팅 때 다시 복사하지 않는다. */
+    (void)KFlash_EraseSector(K_FLASH_STAGING_ADDRESS);
+}
+
+bool KBoot_IsAppValid(void) { return KBoot_IsImageValid(K_FLASH_APP_ADDRESS); }
 
 void KBoot_JumpToApp(void)
 {
-    const uint32_t *const vectorTable = (const uint32_t *)K_APP_ADDRESS;
+    const uint32_t *const vectorTable = (const uint32_t *)K_FLASH_APP_ADDRESS;
     const uint32_t stackPointer = vectorTable[0];
     const uint32_t entryPoint = vectorTable[1];
 
     /* 인터럽트와 PLL은 켜지 않고 캐시는 CRC 계산 뒤에 껐으므로, 여기서 따로 끌 것이 없다. */
-    SCB->VTOR = K_APP_ADDRESS;
+    SCB->VTOR = K_FLASH_APP_ADDRESS;
     __DSB();
     __ISB();
 

@@ -44,5 +44,9 @@ function(kboot_add_program name)
     set_target_properties(${name} PROPERTIES LINK_DEPENDS "${MEMORY_SCRIPT};${SECTIONS_SCRIPT}")
 endfunction()
 
-kboot_add_program(KBoot Boot/main.c Boot/KBoot.c)
+kboot_add_program(KBoot Boot/main.c Boot/KBoot.c ${FIRMWARE_DIR}/K-Drone/Drivers/Src/KFlash.c)
+target_include_directories(KBoot PRIVATE ${FIRMWARE_DIR}/K-Drone/Drivers/Inc)
+# 앱 자리를 지우고 쓰는 것은 부트로더에만 허용한다.
+target_compile_definitions(KBoot PRIVATE K_FLASH_ALLOW_APP)
+
 kboot_add_program(KTestApp TestApp/main.c)

@@ -5,6 +5,11 @@ int main(void)
 {
     KLed_Init();
 
+    /* 복사하는 동안 파란 LED를 켜 둔다. 새 앱이 없으면 바로 꺼져 거의 보이지 않는다. */
+    KLed_Set(K_LED_BLUE, true);
+    KBoot_InstallUpdate();
+    KLed_Set(K_LED_BLUE, false);
+
     if (KBoot_IsAppValid())
     {
         KLed_Set(K_LED_GREEN, true);

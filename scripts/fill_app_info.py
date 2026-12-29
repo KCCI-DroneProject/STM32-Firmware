@@ -1,4 +1,4 @@
-"""빌드된 앱(.elf)의 .app_info에 앱 크기와 CRC32를 채운다. CMake가 링크 직후 실행한다.
+"""빌드된 앱(.elf)의 .app_info에 앱 크기와 CRC32를 채우고, 같은 내용을 .bin으로 저장한다. CMake가 링크 직후 실행한다.
 
 사용법: python fill_app_info.py <앱.elf>
 """
@@ -6,6 +6,7 @@
 import struct
 import sys
 import zlib
+from pathlib import Path
 
 PT_LOAD = 1
 ERASED_BYTE = b"\xff"  # 지워진 Flash의 값. 구간 사이의 빈 곳은 보드에서도 이 값으로 읽힌다.
@@ -69,10 +70,13 @@ def main():
     crc = zlib.crc32(image[: info + CRC_OFFSET])
     crc = zlib.crc32(image[info + CRC_OFFSET + 4 :], crc)
 
+    struct.pack_into("<I", image, info + CRC_OFFSET, crc)
     struct.pack_into("<I", elf, info_file_offset + SIZE_OFFSET, len(image))
     struct.pack_into("<I", elf, info_file_offset + CRC_OFFSET, crc)
     with open(path, "wb") as file:
         file.write(elf)
+    # .bin에는 주소가 없어 임시 저장 공간(0x08100000)에도 넣을 수 있다. 업데이트할 때 이 파일을 보낸다.
+    Path(path).with_suffix(".bin").write_bytes(image)
     print(f"App info: size={len(image)} crc=0x{crc:08X}")
 
 
