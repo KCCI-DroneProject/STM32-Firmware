@@ -169,26 +169,36 @@ static void KFlight_ApplyLevel(const KImuData *average)
               lroundf(trim.z * K_FLIGHT_TRIM_SCALE), lroundf(angleDeg * K_FLIGHT_CENTI));
 }
 
-/* 수평 보정 요청을 받아 재기 시작하고, 재는 중이면 이번 IMU 값을 모은다. */
-static void KFlight_UpdateLevel(const KFlightState *state, const bool levelRequest, const KImuData *data)
+/* 수평 보정 요청을 검사해 재기 시작한다. 정지 보정 중이거나 IMU를 못 읽어도 거부 이유가 남도록 IMU를 읽기 전에 부른다. */
+static void KFlight_StartLevel(const KFlightState *state)
 {
-    if (levelRequest && !leveling)
+    if (leveling)
     {
-        if (state->armState != K_ARM_DISARMED)
-        {
-            KLOG_WARN("level rejected: armed");
-            return;
-        }
-        // 정지 보정이 끝나야 평균 상태가 비어 있고 자세가 의미 있다.
-        if (!state->calibrated)
-        {
-            KLOG_WARN("level rejected: not calibrated");
-            return;
-        }
-        leveling = true;
-        KLOG_INFO("leveling, keep still on a level surface");
         return;
     }
+    if (state->armState != K_ARM_DISARMED)
+    {
+        KLOG_WARN("level rejected: armed");
+        return;
+    }
+    // 정지 보정이 끝나야 평균 상태가 비어 있고 자세가 의미 있다.
+    if (!state->calibrated)
+    {
+        KLOG_WARN("level rejected: not calibrated");
+        return;
+    }
+    if (imuFailStreak > 0U)
+    {
+        KLOG_WARN("level rejected: IMU read fail");
+        return;
+    }
+    leveling = true;
+    KLOG_INFO("leveling, keep still on a level surface");
+}
+
+/* 수평 보정을 재는 중이면 이번 IMU 값을 모으고, 다 모았으면 적용한다. */
+static void KFlight_UpdateLevel(const KImuData *data)
+{
     if (!leveling)
     {
         return;
@@ -220,7 +230,7 @@ static void KFlight_GetLevelAttitude(const KQuat *attitude, KQuat *level)
 }
 
 /* IMU를 읽어 자세와 모터 출력을 계산한다. 이번 주기에 출력을 새로 계산했으면 true. */
-static bool KFlight_Compute(KFlightState *state, const float throttle, const bool levelRequest)
+static bool KFlight_Compute(KFlightState *state, const float throttle)
 {
     KImuData data;
     if (!KImu_Read(K_FLIGHT_IMU, &data))
@@ -236,7 +246,7 @@ static bool KFlight_Compute(KFlightState *state, const float throttle, const boo
         return false;
     }
     // 필터 전 값을 모은다. 정지 보정과 같은 조건으로 잰다.
-    KFlight_UpdateLevel(state, levelRequest, &data);
+    KFlight_UpdateLevel(&data);
 
     KImuFilter_Apply(&data);
     KAttitude_Update(&data, K_FLIGHT_DT);
@@ -465,9 +475,13 @@ void KFlight_Update(void)
     sharedLevelRequest = false;
     taskEXIT_CRITICAL();
 
+    if (levelRequest)
+    {
+        KFlight_StartLevel(&flightState);
+    }
     // ESC 준비(ARMING) 중에는 아이들만 보낼 수 있으므로 제어기도 스로틀 0으로 계산한다.
     const float throttle = flightState.armState == K_ARM_ARMING ? 0.0f : inputThrottle;
-    const bool updated = KFlight_Compute(&flightState, throttle, levelRequest);
+    const bool updated = KFlight_Compute(&flightState, throttle);
     KFlight_UpdateArming(&flightState, updated, armRequest, disarmRequest, inputThrottle, throttleTick);
 
     taskENTER_CRITICAL();
