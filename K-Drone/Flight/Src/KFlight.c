@@ -23,9 +23,6 @@
 /* 제자리 비행 스로틀의 이 비율을 넘어야 이륙으로 본다. (ArduPilot get_non_takeoff_throttle) */
 #define K_FLIGHT_TAKEOFF_HOVER_RATIO 0.5f
 
-/* 보정 때 잡은 자이로 오프셋. 제어기에 넘길 각속도에서 뺀다. */
-static float gyroBias[K_FLIGHT_AXIS_COUNT];
-
 /* 비행 태스크(KFlight_Update)만 쓰고 고치는 상태 */
 static KFlightState flightState;
 /* 비행 태스크가 매 주기 복사해 두고 다른 태스크가 KFlight_GetState로 읽는다. 임계 구역으로 보호한다. */
@@ -55,9 +52,6 @@ static bool KFlight_Calibrate(const KImuData *data)
         return false;
     }
 
-    gyroBias[0] = average.gyroX;
-    gyroBias[1] = average.gyroY;
-    gyroBias[2] = average.gyroZ;
     KAttitude_Reset(&average);
     KAttitudeControl_Reset();
     KImuFilter_Reset(K_FLIGHT_SAMPLE_HZ, K_FLIGHT_FILTER_HZ, &average);
@@ -167,13 +161,8 @@ static bool KFlight_Compute(KFlightState *state, const float throttle)
     // 지금은 수평 유지만 목표로 한다. 목표 쿼터니언은 나중에 컨트롤러(Jetson)에서 받는다.
     KAttitudeControlTarget target = {.throttle = throttle, .yawRate = 0.0f, .integrate = state->flying};
     KFlight_GetLevelAttitude(&state->attitude, &target.attitude);
-    float rate[K_FLIGHT_AXIS_COUNT] = {
-        data.gyroX - gyroBias[0],
-        data.gyroY - gyroBias[1],
-        data.gyroZ - gyroBias[2],
-    };
-    // 자세와 같은 기체 좌표로 맞춘다.
-    KAttitude_RotateToVehicle(rate);
+    float rate[K_FLIGHT_AXIS_COUNT];
+    KAttitude_GetRate(&data, rate);
     float outputs[K_MOTOR_COUNT];
     float axisOutputs[K_FLIGHT_AXIS_COUNT];
     state->limits = KAttitudeControl_Update(&target, &state->attitude, rate, K_FLIGHT_DT, outputs, axisOutputs);
