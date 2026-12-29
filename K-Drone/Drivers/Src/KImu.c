@@ -191,6 +191,24 @@ static bool KImu_WritePowerChecked(const KImuDevice *device, const uint8_t reg, 
     return false;
 }
 
+/* 센서가 빠지거나 전원이 끊기면 SPI는 성공하고 데이터만 모두 0x00이나 0xFF로 읽힌다.
+   한 축이 0이나 -1인 것은 정상이므로 전체가 같을 때만 true다. */
+static bool KImu_IsBlank(const uint8_t *data, const uint8_t size)
+{
+    if (data[0] != 0x00 && data[0] != 0xFF)
+    {
+        return false;
+    }
+    for (uint8_t i = 1; i < size; i++)
+    {
+        if (data[i] != data[0])
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 /* 센서 데이터는 축마다 2바이트, 하위 바이트가 먼저 온다. */
 static float KImu_ToFloat(const uint8_t *bytes, const uint8_t axis)
 {
@@ -392,6 +410,11 @@ static bool KImu_ReadBmi088(KImuData *data)
     {
         return false;
     }
+    // 가속도와 자이로는 CS가 달라 하나만 빠질 수 있으므로 따로 검사한다.
+    if (KImu_IsBlank(acc, sizeof(acc)) || KImu_IsBlank(gyro, sizeof(gyro)))
+    {
+        return false;
+    }
 
     const float accScale = BMI088_ACC_RANGE_G * K_IMU_GRAVITY_MSS / K_IMU_RAW_FULL_SCALE;
     const float gyroScale = BMI088_GYRO_RANGE_DPS * K_IMU_DEG_TO_RAD / K_IMU_RAW_FULL_SCALE;
@@ -410,7 +433,7 @@ static bool KImu_ReadBmi270(KImuData *data)
 {
     // 가속도와 자이로를 한 번에 읽어 같은 시점의 값을 얻는다.
     uint8_t raw[K_IMU_MAX_READ_SIZE];
-    if (!KImu_ReadRegisters(&BMI270, BMI270_DATA, raw, sizeof(raw)))
+    if (!KImu_ReadRegisters(&BMI270, BMI270_DATA, raw, sizeof(raw)) || KImu_IsBlank(raw, sizeof(raw)))
     {
         return false;
     }

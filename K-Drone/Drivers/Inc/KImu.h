@@ -26,6 +26,6 @@ typedef struct
    마지막에 뮤텍스를 만들어 스케줄러 시작 전까지 인터럽트가 막히므로, KApp_Init의 마지막 초기화로 둔다. */
 bool KImu_Init(void);
 
-/* 가속도와 자이로를 한 번 읽는다. 그 IMU의 초기화가 실패했거나 SPI 오류면 false를 반환한다.
+/* 가속도와 자이로를 한 번 읽는다. 그 IMU의 초기화가 실패했거나, SPI 오류거나, 데이터가 모두 0x00 또는 0xFF면 false를 반환한다.
    여러 태스크에서 불러도 되며, 다른 태스크가 읽는 중이면 끝날 때까지 기다린다. (최대 10ms) */
 bool KImu_Read(KImuId id, KImuData *data);
