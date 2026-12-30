@@ -37,6 +37,27 @@ add_executable(${CMAKE_PROJECT_NAME})
 # Add STM32CubeMX generated sources
 add_subdirectory(cmake/stm32cubemx)
 
+# CubeMX가 다시 만드는 링커 파일 대신 직접 관리하는 파일을 쓴다. 툴체인 파일도 다시 만들어지므로 여기서 경로만 바꾼다.
+string(REPLACE "STM32H743xx_FLASH.ld" "KDrone_FLASH.ld" CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS}")
+set_property(TARGET ${CMAKE_PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/KDrone_FLASH.ld")
+
+# 링크가 끝난 뒤 부트로더가 검사할 앱 크기와 CRC32를 elf에 채운다.
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(APP_INFO_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/scripts/fill_app_info.py")
+set_property(TARGET ${CMAKE_PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS "${APP_INFO_SCRIPT}")
+add_custom_command(TARGET ${CMAKE_PROJECT_NAME} POST_BUILD
+    COMMAND Python3::Interpreter "${APP_INFO_SCRIPT}" "$<TARGET_FILE:${CMAKE_PROJECT_NAME}>"
+    VERBATIM
+)
+# SD_Driver는 AXI SRAM 전용 버퍼를 사용하는 KSd.c에서 제공한다.
+set_source_files_properties(FATFS/Target/sd_diskio.c PROPERTIES HEADER_FILE_ONLY TRUE)
+# 마운트마다 힙을 사용하는 기본 동기화 구현 대신 KSd.c의 정적 세마포어를 사용한다.
+set_source_files_properties(Middlewares/Third_Party/FatFs/src/option/syscall.c
+    TARGET_DIRECTORY FatFs PROPERTIES HEADER_FILE_ONLY TRUE)
+# 카드 초기화 중 HAL의 기본 데이터 대기 한도(UINT32_MAX ms)를 제한한다.
+set_source_files_properties(Drivers/STM32H7xx_HAL_Driver/Src/stm32h7xx_hal_sd.c
+    TARGET_DIRECTORY STM32_Drivers PROPERTIES COMPILE_DEFINITIONS SDMMC_SWDATATIMEOUT=1000U)
+
 set_property(TARGET ${CMAKE_PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/STM32H743xx_FLASH.ld")
 
 # Link directories setup
