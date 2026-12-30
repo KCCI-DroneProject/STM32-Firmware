@@ -50,6 +50,14 @@ const char *KArming_CheckArm(const KArmingInput *input)
     {
         return "throttle not zero";
     }
+    if (input->battery == K_BATTERY_NOT_DETECTED)
+    {
+        return "battery not detected";
+    }
+    if (input->battery != K_BATTERY_OK)
+    {
+        return "battery low";
+    }
     return NULL;
 }
 
