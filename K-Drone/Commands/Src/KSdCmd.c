@@ -1,10 +1,8 @@
 #include "KCmd.h"
 
+#include "KDefine.h"
 #include "KSd.h"
 #include "fatfs.h"
-
-#define K_SD_TEXT_PATH "0:/KCCI.TXT"
-#define K_SD_TEST_PATH "0:/KTEST.BIN"
 
 static bool KSdCmd_Check(const char *operation, const FRESULT result)
 {
@@ -29,6 +27,10 @@ static bool KSdCmd_Check(const char *operation, const FRESULT result)
     else if (result == FR_EXIST)
     {
         reason = "file exists, not overwritten";
+        if (strcmp(operation, K_SD_TEXT_PATH) == 0)
+        {
+            reason = "file exists, not overwritten. Use sd write -f [text] to replace";
+        }
     }
     else if (result == FR_NO_FILE)
     {
@@ -58,9 +60,9 @@ static bool KSdCmd_Ready(const bool requireMount)
     return true;
 }
 
-static bool KSdCmd_Create(const char *path, const void *data, const UINT size)
+static bool KSdCmd_Write(const char *path, const void *data, const UINT size, const BYTE createMode)
 {
-    if (!KSdCmd_Check(path, f_open(&SDFile, path, FA_WRITE | FA_CREATE_NEW)))
+    if (!KSdCmd_Check(path, f_open(&SDFile, path, FA_WRITE | createMode)))
     {
         return false;
     }
@@ -99,7 +101,8 @@ static bool KSdCmd_Read(const char *path, void *data, const UINT capacity, UINT 
 static uint8_t KSdCmd_Pattern(const UINT offset)
 {
     // 같은 위치의 값도 섹터마다 달라야 섹터 순서 오류를 검출한다.
-    return (uint8_t)(offset + offset / K_SD_BLOCK_SIZE);
+    const uint8_t pattern = (uint8_t)(offset + offset / K_SD_BLOCK_SIZE);
+    return pattern;
 }
 
 K_COMMAND_GROUP(sd, "SD card and FAT filesystem")
@@ -142,7 +145,7 @@ K_RELEASE_COMMAND(sd, mount, "", "mount the FAT volume")
     {
         KCmd_Printf("sd already mounted\r\n");
     }
-    else if (KSdCmd_Check("mount", f_mount(&SDFatFS, SDPath, 1)))
+    else if (KSdCmd_Check("mount", KSd_Mount()))
     {
         KCmd_Printf("sd mounted %s\r\n", SDPath);
     }
@@ -177,18 +180,26 @@ K_RELEASE_COMMAND(sd, ls, "", "list root directory (8.3 names)")
     return true;
 }
 
-K_RELEASE_COMMAND(sd, write, "[text]", "create KCCI.TXT without overwriting")
+K_RELEASE_COMMAND(sd, write, "[-f] [text]", "write " K_SD_TEXT_PATH " (-f overwrites existing contents)")
 {
+    BYTE createMode = FA_CREATE_NEW;
+    if (strncmp(args, "-f", 2) == 0 && (args[2] == ' ' || args[2] == '\0'))
+    {
+        createMode = FA_CREATE_ALWAYS;
+        args += 2;
+        args += strspn(args, " ");
+    }
+
     const char *const text = *args == '\0' ? "KCCI-Drone SD test" : args;
     const UINT size = strlen(text);
-    if (KSdCmd_Ready(true) && KSdCmd_Create(K_SD_TEXT_PATH, text, size))
+    if (KSdCmd_Ready(true) && KSdCmd_Write(K_SD_TEXT_PATH, text, size, createMode))
     {
         KCmd_Printf("sd wrote %u bytes to %s\r\n", size, K_SD_TEXT_PATH);
     }
     return true;
 }
 
-K_RELEASE_COMMAND(sd, read, "", "read KCCI.TXT created by sd write")
+K_RELEASE_COMMAND(sd, read, "", "read " K_SD_TEXT_PATH " created by sd write")
 {
     if (*args != '\0')
     {
@@ -211,7 +222,7 @@ K_RELEASE_COMMAND(sd, read, "", "read KCCI.TXT created by sd write")
     return true;
 }
 
-K_RELEASE_COMMAND(sd, test, "", "create, verify and remove a new KTEST.BIN")
+K_RELEASE_COMMAND(sd, test, "", "create, verify and remove a new " K_SD_TEST_PATH)
 {
     // 중간 버퍼보다 한 섹터 큰 요청을 보내되 AppTask 스택은 사용하지 않는다.
     static uint8_t data[(K_SD_BUFFER_BLOCKS + 1U) * K_SD_BLOCK_SIZE];
@@ -227,7 +238,7 @@ K_RELEASE_COMMAND(sd, test, "", "create, verify and remove a new KTEST.BIN")
     {
         data[i] = KSdCmd_Pattern(i);
     }
-    if (!KSdCmd_Create(K_SD_TEST_PATH, data, sizeof(data)))
+    if (!KSdCmd_Write(K_SD_TEST_PATH, data, sizeof(data), FA_CREATE_NEW))
     {
         return true;
     }

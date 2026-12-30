@@ -6,7 +6,6 @@
 #include "fatfs.h"
 #include "queue.h"
 #include "sdmmc.h"
-#include "semphr.h"
 #include "task.h"
 
 static const TickType_t timeoutTicks = pdMS_TO_TICKS(K_SD_TIMEOUT_MS);
@@ -273,6 +272,21 @@ const Diskio_drvTypeDef SD_Driver = {
 bool KSd_HasFault(void)
 {
     return faulted;
+}
+
+FRESULT KSd_Mount(void)
+{
+    if (!KSd_InTask() || retSD != 0U || faulted || (owner != NULL && owner != xTaskGetCurrentTaskHandle()))
+    {
+        return FR_NOT_READY;
+    }
+    if (SDFatFS.fs_type != 0U)
+    {
+        return FR_OK;
+    }
+
+    const FRESULT result = f_mount(&SDFatFS, SDPath, 1);
+    return result;
 }
 
 bool KSd_Unmount(void)
