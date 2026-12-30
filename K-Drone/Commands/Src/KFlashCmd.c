@@ -2,31 +2,13 @@
 
 #include "KFlash.h"
 #include "KFlight.h"
-#include "KMotor.h"
+#include "KUpdate.h"
 #include "main.h"
 
 #define K_FLASH_CMD_ERASED       0xFFFFFFFFU
 #define K_FLASH_CMD_TEST_END     (K_FLASH_STAGING_ADDRESS + K_FLASH_SECTOR_SIZE)
 #define K_FLASH_CMD_BOOT_ADDRESS 0x08000000U
 #define K_FLASH_CMD_APP_ADDRESS  0x08040000U
-
-/* 시험하는 동안 CLI가 멈춰 정지 명령을 받을 수 없으므로 모터를 쓰는 중이면 거부한다. */
-static bool KFlashCmd_IsMotorInUse(void)
-{
-    if (KFlight_IsArmed())
-    {
-        return true;
-    }
-    for (uint8_t i = 0; i < K_MOTOR_COUNT; ++i)
-    {
-        uint16_t speed;
-        if (!KMotor_GetSpeed((KMotorId)i, &speed) || speed != 0U)
-        {
-            return true;
-        }
-    }
-    return false;
-}
 
 /* 부트로더와 앱의 주소는 거부해야 한다. */
 static bool KFlashCmd_TestGuard(void)
@@ -109,7 +91,8 @@ K_COMMAND(flash, test, "", "erase, write and verify first staging sector (0x0810
     {
         return false;
     }
-    if (KFlashCmd_IsMotorInUse())
+    /* 시험하는 동안 CLI가 멈춰 정지 명령을 받을 수 없으므로 모터를 쓰는 중이면 거부한다. */
+    if (!KUpdate_IsAllowed())
     {
         KCmd_Printf("flash: rejected (motor in use)\r\n");
         return true;

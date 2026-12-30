@@ -55,7 +55,7 @@ def find_section(elf, name):
 def main():
     path = sys.argv[1]
     with open(path, "rb") as file:
-        elf = bytearray(file.read())
+        elf = file.read()
     if elf[:6] != b"\x7fELF\x01\x01":
         sys.exit(f"fill_app_info: {path} is not a 32-bit little-endian ELF file")
 
@@ -71,10 +71,12 @@ def main():
     crc = zlib.crc32(image[info + CRC_OFFSET + 4 :], crc)
 
     struct.pack_into("<I", image, info + CRC_OFFSET, crc)
-    struct.pack_into("<I", elf, info_file_offset + SIZE_OFFSET, len(image))
-    struct.pack_into("<I", elf, info_file_offset + CRC_OFFSET, crc)
-    with open(path, "wb") as file:
-        file.write(elf)
+    # 파일을 새로 쓰지 않고 두 값만 고친다. 다른 프로그램이 .elf를 열고 있으면 새로 쓰기가 실패할 수 있다.
+    with open(path, "r+b") as file:
+        file.seek(info_file_offset + SIZE_OFFSET)
+        file.write(struct.pack("<I", len(image)))
+        file.seek(info_file_offset + CRC_OFFSET)
+        file.write(struct.pack("<I", crc))
     # .bin에는 주소가 없어 임시 저장 공간(0x08100000)에도 넣을 수 있다. 업데이트할 때 이 파일을 보낸다.
     Path(path).with_suffix(".bin").write_bytes(image)
     print(f"App info: size={len(image)} crc=0x{crc:08X}")
