@@ -2,15 +2,18 @@
 
 #include "FreeRTOS.h"
 #include "KDefine.h"
+#include "cmsis_os2.h"
 #include "fatfs.h"
 #include "queue.h"
 #include "sdmmc.h"
+#include "semphr.h"
 #include "task.h"
 
 static const TickType_t timeoutTicks = pdMS_TO_TICKS(K_SD_TIMEOUT_MS);
 static uint8_t sdBuffer[K_SD_BLOCK_SIZE * K_SD_BUFFER_BLOCKS] __attribute__((section(".sd_dma"), aligned(32)));
 static TaskHandle_t owner;
 static QueueHandle_t completionQueue;
+static osSemaphoreId_t volumeLock;
 static volatile bool active;
 static volatile bool eventOverflow;
 static bool faulted;
@@ -23,7 +26,8 @@ static bool KSd_InTask(void)
 
 static DSTATUS KSd_Status(const BYTE lun)
 {
-    if (lun != 0U || !KSd_InTask() || owner != xTaskGetCurrentTaskHandle() || faulted)
+    if (lun != 0U || !KSd_InTask() || owner != xTaskGetCurrentTaskHandle() || faulted ||
+        HAL_SD_GetState(&hsd1) != HAL_SD_STATE_READY)
     {
         return STA_NOINIT;
     }
@@ -54,39 +58,49 @@ static DSTATUS KSd_Initialize(const BYTE lun)
     static StaticQueue_t queueControl;
     static uint8_t queueStorage[sizeof(KSdEvent)];
 
-    if (lun != 0U || !KSd_InTask())
+    if (lun != 0U || !KSd_InTask() || faulted)
     {
         return STA_NOINIT;
     }
 
-    // 최초 마운트 태스크만 버퍼와 SDMMC1을 사용한다.
+    // 최초 초기화 요청을 보낸 태스크만 버퍼와 SDMMC1을 사용한다.
     taskENTER_CRITICAL();
-    if (owner != NULL)
+    if (owner != NULL && owner != xTaskGetCurrentTaskHandle())
     {
         taskEXIT_CRITICAL();
-        const DSTATUS status = KSd_Status(lun);
-        return status;
+        return STA_NOINIT;
     }
     owner = xTaskGetCurrentTaskHandle();
     taskEXIT_CRITICAL();
 
-    // 부팅 시 MX_SDMMC1_SD_Init()에서 초기화한 카드를 그대로 사용한다.
-    if (HAL_SD_GetState(&hsd1) != HAL_SD_STATE_READY || hsd1.SdCard.LogBlockSize != K_SD_BLOCK_SIZE ||
-        hsd1.SdCard.LogBlockNbr == 0U || !KSd_WaitReady(xTaskGetTickCount()))
+    if (completionQueue == NULL)
     {
-        faulted = true;
-        return STA_NOINIT;
+        completionQueue = xQueueCreateStatic(1, sizeof(KSdEvent), queueStorage, &queueControl);
+        if (completionQueue == NULL)
+        {
+            return STA_NOINIT;
+        }
     }
 
-    completionQueue = xQueueCreateStatic(1, sizeof(KSdEvent), queueStorage, &queueControl);
-    faulted = completionQueue == NULL;
-    const DSTATUS status = KSd_Status(lun);
-    return status;
+    // 핀과 클럭 소스는 CubeMX의 HAL_SD_MspInit에서 설정한다.
+    hsd1.Instance = SDMMC1;
+    hsd1.Init.ClockEdge = SDMMC_CLOCK_EDGE_RISING;
+    hsd1.Init.ClockPowerSave = SDMMC_CLOCK_POWER_SAVE_DISABLE;
+    hsd1.Init.BusWide = SDMMC_BUS_WIDE_4B;
+    hsd1.Init.HardwareFlowControl = SDMMC_HARDWARE_FLOW_CONTROL_DISABLE;
+    hsd1.Init.ClockDiv = K_SD_CLOCK_DIV;
+    if (HAL_SD_Init(&hsd1) != HAL_OK || hsd1.SdCard.LogBlockSize != K_SD_BLOCK_SIZE ||
+        hsd1.SdCard.LogBlockNbr == 0U || !KSd_WaitReady(xTaskGetTickCount()))
+    {
+        (void)HAL_SD_DeInit(&hsd1);
+        return STA_NOINIT;
+    }
+    return 0;
 }
 
 static void KSd_Fail(void)
 {
-    // HAL_SD_Abort()의 기본 대기 한도는 UINT32_MAX ms다. 재부팅까지 SDMMC1만 정지한다.
+    // 진행 중인 DMA가 버퍼를 다시 건드리지 않도록 재부팅까지 SDMMC1만 정지한다.
     HAL_NVIC_DisableIRQ(SDMMC1_IRQn);
     active = false;
     faulted = true;
@@ -255,6 +269,68 @@ const Diskio_drvTypeDef SD_Driver = {
     .disk_write = KSd_Write,
     .disk_ioctl = KSd_Ioctl,
 };
+
+bool KSd_HasFault(void)
+{
+    return faulted;
+}
+
+bool KSd_Unmount(void)
+{
+    if (!KSd_InTask() || retSD != 0U || (owner != NULL && owner != xTaskGetCurrentTaskHandle()))
+    {
+        return false;
+    }
+    if (f_mount(NULL, SDPath, 0) != FR_OK)
+    {
+        return false;
+    }
+    if (!faulted && HAL_SD_GetState(&hsd1) != HAL_SD_STATE_RESET && HAL_SD_DeInit(&hsd1) != HAL_OK)
+    {
+        return false;
+    }
+    // diskio.c가 기억한 초기화 상태도 지워야 카드 교체 후 다시 초기화한다.
+    if (FATFS_UnLinkDriver(SDPath) != 0U)
+    {
+        return false;
+    }
+    MX_FATFS_Init();
+    owner = NULL;
+    return retSD == 0U;
+}
+
+/* 단일 볼륨의 정적 세마포어를 마운트 해제 후에도 유지한다. */
+int ff_cre_syncobj(BYTE vol, _SYNC_t *sobj)
+{
+    static StaticSemaphore_t control;
+    if (vol != 0U)
+    {
+        return 0;
+    }
+    if (volumeLock == NULL)
+    {
+        const osSemaphoreAttr_t attr = {.cb_mem = &control, .cb_size = sizeof(control)};
+        volumeLock = osSemaphoreNew(1, 1, &attr);
+    }
+    *sobj = volumeLock;
+    return volumeLock != NULL;
+}
+
+int ff_del_syncobj(_SYNC_t sobj)
+{
+    return sobj == volumeLock;
+}
+
+int ff_req_grant(_SYNC_t sobj)
+{
+    const osStatus_t status = osSemaphoreAcquire(sobj, _FS_TIMEOUT);
+    return status == osOK;
+}
+
+void ff_rel_grant(_SYNC_t sobj)
+{
+    (void)osSemaphoreRelease(sobj);
+}
 
 void BSP_SD_ReadCpltCallback(void)
 {

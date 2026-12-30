@@ -30,7 +30,9 @@
 #define K_USB_TX_BUFFER_SIZE 128
 #define K_USB_TX_TIMEOUT_MS  100
 
-/* SDMMC1 논리 섹터 크기, AXI SRAM 버퍼의 섹터 수와 전송 1회당 타임아웃 */
+/* SDMMC1 기본 속도 모드에서 80 MHz / (2 × 2) = 20 MHz로 동작한다. */
+#define K_SD_CLOCK_DIV     2U
+/* 논리 섹터 크기, AXI SRAM 버퍼의 섹터 수와 전송 1회당 타임아웃 */
 #define K_SD_BLOCK_SIZE    512U
 #define K_SD_BUFFER_BLOCKS 8U
 #define K_SD_TIMEOUT_MS    1000U
