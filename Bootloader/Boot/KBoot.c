@@ -8,15 +8,36 @@
 
 #define K_ERASED_BYTE 0xFF
 
+/* 마지막 앱 검사에서 고칠 수 없는 Flash 읽기 오류(이중 ECC 오류)가 있었는지 확인한다. */
+static bool KBoot_HasReadError(void) { return ((FLASH->SR1 | FLASH->SR2) & FLASH_SR_DBECCERR) != 0U; }
+
 /* address에 저장된 앱이 정상인지 검사한다. */
 static bool KBoot_IsImageValid(const uint32_t address)
 {
+    FLASH->CCR1 = FLASH_CCR_CLR_DBECCERR;
+    FLASH->CCR2 = FLASH_CCR_CLR_DBECCERR;
+
+    /* 지우거나 쓰는 중에 전원이 꺼진 자리를 읽으면 버스 오류가 난다. 그대로 두면 켤 때마다 여기서 멈추므로,
+       검사하는 동안은 무시하고 끝난 뒤 KBoot_HasReadError()로 확인한다. BFHFNMIGN은 FAULTMASK와 함께 켜야 동작한다. */
+    SCB->CCR |= SCB_CCR_BFHFNMIGN_Msk;
+    __set_FAULTMASK(1);
+    __DSB();
+    __ISB();
+
     /* CRC 계산은 같은 코드를 수십만 번 반복하므로 느린 Flash 대신 캐시에서 실행한다. */
     SCB_EnableICache();
     const bool isValid = KAppImage_IsValid(address);
     /* 앱은 리셋 직후처럼 캐시가 꺼진 상태에서 시작해야 한다. */
     SCB_DisableICache();
-    return isValid;
+
+    __DSB();
+    __set_FAULTMASK(0);
+    SCB->CCR &= ~SCB_CCR_BFHFNMIGN_Msk;
+    __DSB();
+    __ISB();
+
+    /* 읽기 오류가 있었으면 읽은 값을 믿을 수 없으므로 CRC가 맞아도 거부한다. */
+    return isValid && !KBoot_HasReadError();
 }
 
 /* 임시 저장 공간의 앱을 앱 자리로 복사한다. size는 검사를 통과한 앱의 크기다. */
@@ -51,6 +72,12 @@ void KBoot_InstallUpdate(void)
     /* 새 앱이 정상일 때만 기존 앱을 지운다. */
     if (!KBoot_IsImageValid(K_FLASH_STAGING_ADDRESS))
     {
+        /* 앱도 이 공간을 읽으므로 오류를 남기지 않는다. 첫 섹터가 비면 검사가 바로 끝나 뒤 섹터는 읽지 않고,
+           뒤 섹터는 다음 업데이트를 시작할 때 지운다. */
+        if (KBoot_HasReadError())
+        {
+            (void)KFlash_EraseSector(K_FLASH_STAGING_ADDRESS);
+        }
         return;
     }
 
