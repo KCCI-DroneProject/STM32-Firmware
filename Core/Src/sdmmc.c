@@ -32,7 +32,8 @@ void MX_SDMMC1_SD_Init(void)
 {
 
   /* USER CODE BEGIN SDMMC1_Init 0 */
-
+  /* 카드가 없어도 부팅하도록 실제 초기화는 KSd_Initialize에서 요청 시 수행한다. */
+  return;
   /* USER CODE END SDMMC1_Init 0 */
 
   /* USER CODE BEGIN SDMMC1_Init 1 */

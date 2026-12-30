@@ -30,6 +30,9 @@ static void KDShot_ResetOutput(void)
 bool KDShot_Init(void)
 {
     KDShot_Disable();
+    /* .motor_dma는 시작 코드에서 초기화하지 않는 D2 SRAM1에 있다. */
+    __HAL_RCC_D2SRAM1_CLK_ENABLE();
+
     /* 현재 APB2 분주비는 2다. */
     const uint32_t timerHz = HAL_RCC_GetPCLK2Freq() * 2U;
     if (timerHz != DSHOT_TIMER_HZ || TIM1->PSC != 0U || TIM1->ARR != DSHOT_BIT_TICKS - 1U)

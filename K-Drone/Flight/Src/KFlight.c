@@ -3,6 +3,7 @@
 #include <math.h>
 #include "FreeRTOS.h"
 #include "KAttitudeControl.h"
+#include "KBattery.h"
 #include "KCalibration.h"
 #include "KDefine.h"
 #include "KImu.h"
@@ -253,6 +254,8 @@ static void KFlight_UpdateArming(KFlightState *state, const bool updated, const 
     {
         zeroThrottleStart = now;
     }
+    KBatteryStatus battery;
+    KBattery_GetStatus(&battery);
     const KArmingInput input = {
         .state = state->armState,
         .calibrated = state->calibrated,
@@ -263,6 +266,8 @@ static void KFlight_UpdateArming(KFlightState *state, const bool updated, const 
         .throttle = throttle,
         .throttleAgeMs = KFlight_ElapsedMs(now, throttleTick),
         .zeroThrottleMs = KFlight_ElapsedMs(now, zeroThrottleStart),
+        .battery = battery.state,
+        .batteryPercent = battery.percent,
     };
 
     if (state->armState == K_ARM_DISARMED)

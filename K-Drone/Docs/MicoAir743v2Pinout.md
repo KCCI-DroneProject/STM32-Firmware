@@ -228,7 +228,7 @@ UART4, UART5는 윗면 왼쪽(위에서 아래로), UART1, UART6는 윗면 아�
 | --- | --- | --- |
 | LED 빨강 / 초록 / 파랑 | PE3 / PE2 / PE4 | active-low (0 = 켜짐, `gpio set`으로 확인) |
 | 배터리 전압 | PC0 (ADC1_INP10) | ArduPilot 배율 21.12 |
-| 배터리 전류 | PC1 (ADC1_INP11) | ArduPilot 배율 40.2 A/V, ESC 커넥터 1의 Curr |
+| 배터리 전류 | PC1 (ADC1_INP11) | ESC 커넥터 1의 Curr. MicoAir AM32-4IN1-55A 사양 12.75mV/A = 78.4 A/V (ArduPilot 보드 기본값 40.2) |
 | microSD | PC12 CK, PD2 CMD, PC8~PC11 D0~D3 | SDMMC1. DMA 제약은 `PendingItems.md` 1번 |
 | Bluetooth | PE1 TX, PE0 RX | UART8 |
 | HSE 크리스털 | PH0, PH1 | 8MHz |
