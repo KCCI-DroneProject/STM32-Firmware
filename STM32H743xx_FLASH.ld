@@ -241,11 +241,11 @@ SECTIONS
     . = ALIGN(8);
   } >DTCMRAM
 
-  /* DMA1이 접근할 수 있도록 모터 전송 버퍼를 AXI SRAM에 둔다. */
-  .motor_dma (NOLOAD) :
+  /* DShot DMA1 버퍼는 D2 SRAM1 시작 주소에 두고 SDMMC1 버퍼와 분리한다. */
+  .motor_dma ORIGIN(RAM_D2) (NOLOAD) : ALIGN(32)
   {
     *(.motor_dma)
-  } >RAM
+  } >RAM_D2
 
   /* SDMMC1 IDMA 전용 중간 버퍼 */
   .sd_dma (NOLOAD) : ALIGN(32)
