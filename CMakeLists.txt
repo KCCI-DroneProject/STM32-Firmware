@@ -37,6 +37,15 @@ add_executable(${CMAKE_PROJECT_NAME})
 # Add STM32CubeMX generated sources
 add_subdirectory(cmake/stm32cubemx)
 
+# SD_Driver는 AXI SRAM 전용 버퍼를 사용하는 KSd.c에서 제공한다.
+set_source_files_properties(FATFS/Target/sd_diskio.c PROPERTIES HEADER_FILE_ONLY TRUE)
+# 마운트마다 힙을 사용하는 기본 동기화 구현 대신 KSd.c의 정적 세마포어를 사용한다.
+set_source_files_properties(Middlewares/Third_Party/FatFs/src/option/syscall.c
+    TARGET_DIRECTORY FatFs PROPERTIES HEADER_FILE_ONLY TRUE)
+# 카드 초기화 중 HAL의 기본 데이터 대기 한도(UINT32_MAX ms)를 제한한다.
+set_source_files_properties(Drivers/STM32H7xx_HAL_Driver/Src/stm32h7xx_hal_sd.c
+    TARGET_DIRECTORY STM32_Drivers PROPERTIES COMPILE_DEFINITIONS SDMMC_SWDATATIMEOUT=1000U)
+
 set_property(TARGET ${CMAKE_PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/STM32H743xx_FLASH.ld")
 
 # Link directories setup

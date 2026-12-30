@@ -30,6 +30,16 @@
 #define K_USB_TX_BUFFER_SIZE 128
 #define K_USB_TX_TIMEOUT_MS  100
 
+/* SDMMC1 기본 속도 모드에서 80 MHz / (2 × 2) = 20 MHz로 동작한다. */
+#define K_SD_CLOCK_DIV     2U
+/* 논리 섹터 크기, AXI SRAM 버퍼의 섹터 수와 전송 1회당 타임아웃 */
+#define K_SD_BLOCK_SIZE    512U
+#define K_SD_BUFFER_BLOCKS 8U
+#define K_SD_TIMEOUT_MS    1000U
+/* SD 터미널 명령에서 사용할 8.3 형식의 파일 경로 */
+#define K_SD_TEXT_PATH "0:/KCCI.TXT"
+#define K_SD_TEST_PATH "0:/KTEST.BIN"
+
 /* 명령 줄과 인자 길이는 문자열 종료 문자를 포함한다. */
 #define K_CMD_LINE_SIZE   64
 #define K_CMD_TOKEN_SIZE  12 /* "-2147483648"까지 수용 */
