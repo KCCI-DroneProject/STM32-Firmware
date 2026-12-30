@@ -8,12 +8,16 @@ kdronePipeline(
     debug: '''
         cmake --preset Debug
         cmake --build --preset Debug
+        arm-none-eabi-objcopy -O binary build/Debug/KCCI-Drone.elf build/Debug/KCCI-Drone.bin
     ''',
     release: '''
         cmake --preset Release
         cmake --build --preset Release
+        arm-none-eabi-objcopy -O binary build/Release/KCCI-Drone.elf build/Release/KCCI-Drone.bin
     ''',
-    artifacts: 'build/*/KCCI-Drone.elf, build/*/KCCI-Drone.map',
+    // 정기 빌드처럼 Debug를 빌드하지 않으면 Release만 올라간다.
+    upload: 'build/Release/KCCI-Drone.elf, build/Release/KCCI-Drone.bin, build/Release/KCCI-Drone.map, ' +
+        'build/Debug/KCCI-Drone.elf, build/Debug/KCCI-Drone.bin, build/Debug/KCCI-Drone.map',
     // CubeMX가 만든 HAL, 미들웨어 경고는 뺀다.
     warningExcludes: ['.*/Drivers/.*', '.*/Middlewares/.*']
 )
