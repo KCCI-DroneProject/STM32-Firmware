@@ -14,7 +14,7 @@ string(REGEX REPLACE " -Wl,-Map=[^ ]*" "" CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LI
 set(FIRMWARE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/..")
 set(LINKER_DIR "${CMAKE_CURRENT_SOURCE_DIR}/Linker")
 
-# 부트로더와 테스트 앱이 함께 쓰는 소스
+# 부트로더 전용 코드(Boot)와 따로 관리하는 공통 소스
 set(COMMON_SOURCES
     Common/KLed.c
     ${FIRMWARE_DIR}/Core/Src/system_stm32h7xx.c
@@ -54,5 +54,3 @@ kboot_add_program(KBoot
 target_include_directories(KBoot PRIVATE ${FIRMWARE_DIR}/K-Drone/Drivers/Inc ${FIRMWARE_DIR}/K-Drone/Utils/Inc)
 # 앱 자리를 지우고 쓰는 것은 부트로더에만 허용한다.
 target_compile_definitions(KBoot PRIVATE K_FLASH_ALLOW_APP)
-
-kboot_add_program(KTestApp TestApp/main.c)

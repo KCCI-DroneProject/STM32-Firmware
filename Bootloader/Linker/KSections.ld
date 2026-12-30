@@ -1,4 +1,4 @@
-/* 부트로더와 테스트 앱이 함께 쓰는 섹션 배치. FLASH와 DTCMRAM은 K*_FLASH.ld가 정한다. */
+/* 부트로더의 섹션 배치. FLASH와 DTCMRAM은 KBoot_FLASH.ld가 정한다. */
 ENTRY(Reset_Handler)
 
 /* 스택은 DTCM 끝에서 아래로 자란다. 벡터 테이블의 첫 번째 값(MSP)이 된다. */
@@ -7,7 +7,7 @@ _Min_Stack_Size = 0x400;
 
 SECTIONS
 {
-    /* 하드웨어(부트로더)와 점프 코드(앱)가 시작 주소에서 바로 읽으므로 맨 앞에 둔다. */
+    /* 리셋 후 하드웨어가 시작 주소에서 바로 읽으므로 맨 앞에 둔다. */
     .isr_vector :
     {
         KEEP(*(.isr_vector))
