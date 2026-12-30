@@ -53,6 +53,7 @@ static bool KAppImage_IsIntact(const uint32_t address)
     return ~crc == info->crc;
 }
 
+/* TODO: CRC로는 누가 만든 앱인지 알 수 없다, 무선 업데이트를 넣거나 외부에 배포하기 전에 서명 검사를 추가한다. */
 bool KAppImage_IsValid(const uint32_t address)
 {
     const uint32_t *const vectorTable = (const uint32_t *)address;
