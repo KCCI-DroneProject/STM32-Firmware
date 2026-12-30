@@ -15,6 +15,7 @@
 // TODO: 상태를 보호하지 않는다, Update와 GetQuat를 다른 태스크에서 부르게 되면 임계 구역을 추가
 /* 보드 좌표를 NED(북, 동, 아래) 좌표로 돌리는 쿼터니언 */
 static KQuat q = {.w = 1.0f};
+/* 정지 보정 때 잡은 자이로 오프셋 */
 static float gyroBias[3];
 static float integral[3];
 /* 수평 보정: 기체 좌표를 보드 좌표로 돌리는 쿼터니언. 보드가 프레임에 살짝 기울어 붙은 만큼이다. */
@@ -101,9 +102,12 @@ void KAttitude_SetTrim(const KQuat *newTrim)
     trim = KMath_QuatNormalize(newTrim);
 }
 
-void KAttitude_RotateToVehicle(float vector[3])
+void KAttitude_GetRate(const KImuData *imu, float rate[3])
 {
+    rate[0] = imu->gyroX - gyroBias[0];
+    rate[1] = imu->gyroY - gyroBias[1];
+    rate[2] = imu->gyroZ - gyroBias[2];
     // 보드→기체는 trim의 켤레 회전이다.
     const KQuat boardToVehicle = KMath_QuatConjugate(&trim);
-    KMath_QuatRotate(&boardToVehicle, vector);
+    KMath_QuatRotate(&boardToVehicle, rate);
 }

@@ -19,5 +19,6 @@ void KAttitude_GetQuat(KQuat *quat);
 /* 수평 보정(기체 좌표 → 보드 좌표)을 바꾼다. 부팅 때는 KLevelTrim.h 값을 쓴다. */
 void KAttitude_SetTrim(const KQuat *trim);
 
-/* 보드 좌표 벡터(자이로 각속도 등)를 기체 좌표로 돌린다. */
-void KAttitude_RotateToVehicle(float vector[3]);
+/* imu의 자이로에서 정지 보정 때 잡은 오프셋을 빼고 기체 좌표로 돌린 각속도(rad/s, x y z)를 돌려준다.
+   KAttitude_Update가 추정하는 오프셋 변화는 넣지 않는다. */
+void KAttitude_GetRate(const KImuData *imu, float rate[3]);

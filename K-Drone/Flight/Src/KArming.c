@@ -8,8 +8,9 @@
 #define K_ARMING_MAX_ARM_TILT_DEG 25.0f
 /* 이보다 기울면 뒤집혔거나 부딪힌 것으로 보고 모터를 멈춘다. */
 #define K_ARMING_MAX_TILT_DEG     60.0f
-/* 1ms 주기에서 10ms 동안 자세를 갱신하지 못하면 멈춘다. */
-#define K_ARMING_IMU_FAIL_LIMIT   10U
+/* 이 시간 동안 IMU를 읽지 못하면 멈춘다. 읽기 한 번이 타임아웃(10ms)까지 걸릴 수 있어 횟수로 세지 않는다.
+   타임아웃 한 번으로는 멈추지 않게 그보다 길게 둔다. */
+#define K_ARMING_IMU_TIMEOUT_MS   20U
 /* 스로틀 입력(나중에는 ESP32 조종 프레임)이 이 시간 동안 없으면 멈춘다. */
 #define K_ARMING_INPUT_TIMEOUT_MS 500U
 /* 시동 뒤 스로틀 0이 이어지면 자동으로 해제한다. (ArduPilot DISARM_DELAY는 10초) */
@@ -37,7 +38,7 @@ const char *KArming_CheckArm(const KArmingInput *input)
     {
         return "leveling";
     }
-    if (input->imuFailStreak > 0U)
+    if (input->imuFailing)
     {
         return "IMU read fail";
     }
@@ -54,7 +55,7 @@ const char *KArming_CheckArm(const KArmingInput *input)
 
 const char *KArming_CheckDisarm(const KArmingInput *input)
 {
-    if (input->imuFailStreak >= K_ARMING_IMU_FAIL_LIMIT)
+    if (input->imuAgeMs >= K_ARMING_IMU_TIMEOUT_MS)
     {
         return "IMU read fail";
     }
