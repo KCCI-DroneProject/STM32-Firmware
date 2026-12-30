@@ -3,6 +3,7 @@
 #include "KCmd.h"
 #include "KDShot.h"
 #include "KDefine.h"
+#include "KFlight.h"
 #include "KImu.h"
 #include "KLogger.h"
 #include "KMotor.h"
@@ -18,7 +19,7 @@ void KApp_Update(void)
         KCmd_ProcessChar((char)c);
     }
     KCmd_Update();
-    KBattery_Update();
+    KBattery_Update(KFlight_IsArmed());
 #if K_DEBUG
     KLogger_Update();
 #endif

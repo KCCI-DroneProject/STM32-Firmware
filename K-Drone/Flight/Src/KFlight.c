@@ -267,6 +267,7 @@ static void KFlight_UpdateArming(KFlightState *state, const bool updated, const 
         .throttleAgeMs = KFlight_ElapsedMs(now, throttleTick),
         .zeroThrottleMs = KFlight_ElapsedMs(now, zeroThrottleStart),
         .battery = battery.state,
+        .batteryPercent = battery.percent,
     };
 
     if (state->armState == K_ARM_DISARMED)

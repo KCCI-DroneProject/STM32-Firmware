@@ -4,6 +4,7 @@
 #include "FreeRTOS.h"
 #include "KDefine.h"
 #include "KLogger.h"
+#include "KMath.h"
 #include "adc.h"
 #include "task.h"
 
@@ -13,6 +14,9 @@
 #define K_BATTERY_VREF_MV        3300.0f
 /* 분압 배율. ArduPilot MicoAir743v2 hwdef 값이다. */
 #define K_BATTERY_VOLTAGE_SCALE  21.12f
+/* 전류 센서 배율(A/V = mA/mV). MicoAir AM32-4IN1-55A 사양 12.75mV/A의 역수다. (ArduPilot 보드 기본값은 40.2)
+   TODO: 실제 전류로 확인하지 않았다, 충전량(mAh)과 usedMah를 비교해 보정한다. */
+#define K_BATTERY_CURRENT_SCALE  78.4f
 /* 저역통과 시정수. 스로틀을 올릴 때 잠깐 떨어지는 전압을 거른다. */
 #define K_BATTERY_FILTER_MS      1000.0f
 #define K_BATTERY_FILTER_GAIN    (K_BATTERY_PERIOD_MS / (K_BATTERY_FILTER_MS + K_BATTERY_PERIOD_MS))
@@ -23,6 +27,13 @@
 #define K_BATTERY_CRITICAL_CELL_MV 3300U
 /* 저전압이 이 시간 동안 이어져야 경고한다. */
 #define K_BATTERY_LOW_DELAY_MS     10000U
+
+/* 전류가 이보다 크면 시동 상태가 아니어도 부하가 있는 것으로 본다. (CLI 모터 시험) */
+#define K_BATTERY_LOAD_MA          2000U
+/* 부하가 사라진 뒤 전압이 회복될 때까지 기다리는 시간 (ArduPilot BattEstimate.lua) */
+#define K_BATTERY_REST_MS          10000U
+#define K_BATTERY_PERCENT          100.0f
+#define K_BATTERY_MS_PER_HOUR      3600000.0f
 
 /* 경고음을 켜고 끄는 간격 */
 #define K_BATTERY_LOW_BEEP_MS      500U
@@ -46,6 +57,59 @@ static bool KBattery_ReadPins(float pinMv[2])
     }
     (void)HAL_ADC_Stop(&hadc1);
     return success;
+}
+
+/* 부하가 없을 때의 셀 전압으로 잔량(0~100)을 구한다. ArduPilot BattEstimate.lua의 식과 기본 계수다.
+   TODO: 이 배터리로 잰 계수가 아니다, 방전 기록이 있으면 ArduPilot battery_fit.py로 다시 구한다. */
+static float KBattery_GetRestingPercent(const float cellMv)
+{
+    const float c1 = 111.56f;
+    const float c2Mv = 3650.0f;
+    const float c3 = 0.205f;
+    const float c4 = 80.0f;
+    const float percent = c1 * (1.0f - 1.0f / powf(1.0f + powf(cellMv / c2Mv, c4), c3));
+    return KMath_Clamp(percent, 0.0f, K_BATTERY_PERCENT);
+}
+
+/* 쉬는 동안은 전압으로 쓴 용량을 맞추고, 부하가 있으면 전류를 적산한다.
+   부하 때문에 떨어진 전압을 잔량으로 바꾸면 실제보다 훨씬 낮게 나오기 때문이다. */
+static void KBattery_UpdateRemaining(KBatteryStatus *status, const bool armed, const TickType_t now,
+                                     const uint32_t elapsedMs)
+{
+    static float usedMah;
+    static bool resting = true; // 부팅 직후에도 바로 전압으로 맞춘다.
+    static TickType_t lastLoad;
+
+    if (status->state == K_BATTERY_NOT_DETECTED)
+    {
+        // 새로 연결한 배터리는 기다리지 않고 바로 전압으로 맞춘다.
+        resting = true;
+        status->usedMah = 0U;
+        status->percent = 0U;
+        return;
+    }
+    if (armed || status->currentMa > K_BATTERY_LOAD_MA)
+    {
+        resting = false;
+        lastLoad = now;
+    }
+    else if (now - lastLoad >= pdMS_TO_TICKS(K_BATTERY_REST_MS))
+    {
+        resting = true;
+    }
+
+    if (resting)
+    {
+        const float percent = KBattery_GetRestingPercent((float)status->cellMv);
+        usedMah = K_BATTERY_CAPACITY_MAH * (1.0f - percent / K_BATTERY_PERCENT);
+    }
+    else
+    {
+        usedMah += (float)status->currentMa * (float)elapsedMs / K_BATTERY_MS_PER_HOUR;
+    }
+    const float remaining = K_BATTERY_PERCENT * (1.0f - usedMah / K_BATTERY_CAPACITY_MAH);
+    status->usedMah = (uint32_t)lroundf(usedMah);
+    status->percent = (uint8_t)lroundf(KMath_Clamp(remaining, 0.0f, K_BATTERY_PERCENT));
 }
 
 static KBatteryState KBattery_GetNextState(const KBatteryState state, const uint32_t cellMv, const TickType_t now)
@@ -125,7 +189,7 @@ bool KBattery_Init(void)
     return success;
 }
 
-void KBattery_Update(void)
+void KBattery_Update(const bool armed)
 {
     static TickType_t lastRead;
     static bool filterReady;
@@ -136,6 +200,7 @@ void KBattery_Update(void)
     {
         return;
     }
+    const uint32_t elapsedMs = (uint32_t)((now - lastRead) * portTICK_PERIOD_MS);
     lastRead = now;
 
     KBatteryStatus status = sharedStatus;
@@ -148,7 +213,9 @@ void KBattery_Update(void)
         status.packMv = (uint32_t)lroundf(packMv);
         status.cellMv = status.packMv / K_BATTERY_CELL_COUNT;
         status.currentPinMv = (uint32_t)lroundf(pinMv[1]);
+        status.currentMa = (uint32_t)lroundf(pinMv[1] * K_BATTERY_CURRENT_SCALE);
         status.state = KBattery_GetNextState(status.state, status.cellMv, now);
+        KBattery_UpdateRemaining(&status, armed, now, elapsedMs);
     }
     else
     {

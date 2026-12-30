@@ -2,9 +2,9 @@
 
 #include "KBattery.h"
 
-K_COMMAND_GROUP(batt, "battery voltage")
+K_COMMAND_GROUP(batt, "battery voltage, current and remaining capacity")
 
-K_RELEASE_COMMAND(batt, stat, "", "print pack and cell voltage, current sensor pin voltage, state")
+K_RELEASE_COMMAND(batt, stat, "", "print voltage, remaining percent, used mAh, current and state")
 {
     static const char *const names[] = {
         [K_BATTERY_NOT_DETECTED] = "none",
@@ -15,8 +15,9 @@ K_RELEASE_COMMAND(batt, stat, "", "print pack and cell voltage, current sensor p
     };
     KBatteryStatus status;
     KBattery_GetStatus(&status);
-    KCmd_Printf("batt: pack=%lumV cell=%lumV curr_pin=%lumV state=%s fail=%lu\r\n", (unsigned long)status.packMv,
-                (unsigned long)status.cellMv, (unsigned long)status.currentPinMv, names[status.state],
-                (unsigned long)status.failCount);
+    KCmd_Printf("batt: pack=%lumV cell=%lumV soc=%u%% used=%lumAh state=%s\r\n", (unsigned long)status.packMv,
+                (unsigned long)status.cellMv, status.percent, (unsigned long)status.usedMah, names[status.state]);
+    KCmd_Printf("batt: curr=%lumA curr_pin=%lumV fail=%lu\r\n", (unsigned long)status.currentMa,
+                (unsigned long)status.currentPinMv, (unsigned long)status.failCount);
     return true;
 }
