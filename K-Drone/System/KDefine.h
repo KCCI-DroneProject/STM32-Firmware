@@ -55,6 +55,10 @@
 #define K_MOTOR_MAX_MS        50000
 #define K_MOTOR_IDLE_THROTTLE 148
 
+/* 배터리 PT-B4200N-FX50 (14.8V 4200mAh 4S1P). 방전된 배터리는 전압으로 셀 수를 구하면 틀리므로 고정한다. */
+#define K_BATTERY_CELL_COUNT   4U
+#define K_BATTERY_CAPACITY_MAH 4200.0f
+
 /* 모터 준비·정지 시간, 전송 주기와 타임아웃 */
 #define K_MOTOR_READY_MS        3000U
 #define K_MOTOR_STOP_MS         100U

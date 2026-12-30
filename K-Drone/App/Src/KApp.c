@@ -1,7 +1,9 @@
 #include "KApp.h"
+#include "KBattery.h"
 #include "KCmd.h"
 #include "KDShot.h"
 #include "KDefine.h"
+#include "KFlight.h"
 #include "KImu.h"
 #include "KLogger.h"
 #include "KMotor.h"
@@ -17,6 +19,7 @@ void KApp_Update(void)
         KCmd_ProcessChar((char)c);
     }
     KCmd_Update();
+    KBattery_Update(KFlight_IsArmed());
 #if K_DEBUG
     KLogger_Update();
 #endif
@@ -40,6 +43,11 @@ bool KApp_Init(void)
     if (!KImu_Init())
     {
         KLOG_ERROR("IMU init fail");
+    }
+    // 보정하지 못해도 전압은 읽을 수 있다. (오차만 커진다)
+    if (!KBattery_Init())
+    {
+        KLOG_ERROR("battery ADC calibration fail");
     }
     // FreeRTOS 객체를 만든 뒤에는 스케줄러 시작까지 HAL_Delay를 쓸 수 없으므로 마지막에 만든다.
     KMotor_Init();

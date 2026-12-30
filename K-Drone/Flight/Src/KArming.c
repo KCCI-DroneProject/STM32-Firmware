@@ -15,6 +15,8 @@
 #define K_ARMING_INPUT_TIMEOUT_MS 500U
 /* 시동 뒤 스로틀 0이 이어지면 자동으로 해제한다. (ArduPilot DISARM_DELAY는 10초) */
 #define K_ARMING_DISARM_DELAY_MS  15000U
+/* 배터리 잔량이 이보다 적으면 시동하지 않는다. */
+#define K_ARMING_MIN_BATTERY_PERCENT 20U
 
 /* 기체 z축이 아래 방향과 이루는 각. 기체→NED 회전 행렬의 (z, z) 성분이 cos(기울기) = 1 - 2(x² + y²)다. */
 static float KArming_GetTiltDeg(const KQuat *attitude)
@@ -49,6 +51,18 @@ const char *KArming_CheckArm(const KArmingInput *input)
     if (input->throttle > 0.0f)
     {
         return "throttle not zero";
+    }
+    if (input->battery == K_BATTERY_NOT_DETECTED)
+    {
+        return "battery not detected";
+    }
+    if (input->battery != K_BATTERY_OK)
+    {
+        return "battery low";
+    }
+    if (input->batteryPercent < K_ARMING_MIN_BATTERY_PERCENT)
+    {
+        return "battery remaining too low";
     }
     return NULL;
 }
