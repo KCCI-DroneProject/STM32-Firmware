@@ -191,22 +191,40 @@ bool KBattery_Init(void)
 
 void KBattery_Update(const bool armed)
 {
-    static TickType_t lastRead;
+    static TickType_t lastUpdate;
+    static float sumMv[2];
+    static uint32_t sampleCount;
+    static bool readFailed;
     static bool filterReady;
     static float packMv;
 
+    // 모터 전류는 ESC PWM에 맞춰 끊기므로 한 번만 재면 0이 나올 수 있다. 매 주기 읽어 평균을 낸다.
+    // 한 번 실패하면 타임아웃을 되풀이하지 않게 이번 평균이 끝날 때까지 읽지 않는다.
+    float pinMv[2];
+    if (!readFailed)
+    {
+        readFailed = !KBattery_ReadPins(pinMv);
+        if (!readFailed)
+        {
+            sumMv[0] += pinMv[0];
+            sumMv[1] += pinMv[1];
+            sampleCount++;
+        }
+    }
+
     const TickType_t now = xTaskGetTickCount();
-    if (now - lastRead < pdMS_TO_TICKS(K_BATTERY_PERIOD_MS))
+    if (now - lastUpdate < pdMS_TO_TICKS(K_BATTERY_PERIOD_MS))
     {
         return;
     }
-    const uint32_t elapsedMs = (uint32_t)((now - lastRead) * portTICK_PERIOD_MS);
-    lastRead = now;
+    const uint32_t elapsedMs = (uint32_t)((now - lastUpdate) * portTICK_PERIOD_MS);
+    lastUpdate = now;
 
     KBatteryStatus status = sharedStatus;
-    float pinMv[2];
-    if (KBattery_ReadPins(pinMv))
+    if (!readFailed)
     {
+        pinMv[0] = sumMv[0] / (float)sampleCount;
+        pinMv[1] = sumMv[1] / (float)sampleCount;
         const float sampleMv = pinMv[0] * K_BATTERY_VOLTAGE_SCALE;
         packMv = filterReady ? packMv + K_BATTERY_FILTER_GAIN * (sampleMv - packMv) : sampleMv;
         filterReady = true;
@@ -227,6 +245,10 @@ void KBattery_Update(const bool armed)
             status.state = K_BATTERY_NOT_DETECTED;
         }
     }
+    sumMv[0] = 0.0f;
+    sumMv[1] = 0.0f;
+    sampleCount = 0U;
+    readFailed = false;
 
     if (status.state != sharedStatus.state)
     {
