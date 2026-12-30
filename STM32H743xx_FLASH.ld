@@ -247,6 +247,12 @@ SECTIONS
     *(.motor_dma)
   } >RAM
 
+  /* SDMMC1 IDMA 전용 중간 버퍼 */
+  .sd_dma (NOLOAD) : ALIGN(32)
+  {
+    *(.sd_dma)
+  } >RAM
+
   /* Remove information from the standard libraries */
   /DISCARD/ :
   {

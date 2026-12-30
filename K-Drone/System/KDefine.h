@@ -30,6 +30,11 @@
 #define K_USB_TX_BUFFER_SIZE 128
 #define K_USB_TX_TIMEOUT_MS  100
 
+/* SDMMC1 논리 섹터 크기, AXI SRAM 버퍼의 섹터 수와 전송 1회당 타임아웃 */
+#define K_SD_BLOCK_SIZE    512U
+#define K_SD_BUFFER_BLOCKS 8U
+#define K_SD_TIMEOUT_MS    1000U
+
 /* 명령 줄과 인자 길이는 문자열 종료 문자를 포함한다. */
 #define K_CMD_LINE_SIZE   64
 #define K_CMD_TOKEN_SIZE  12 /* "-2147483648"까지 수용 */

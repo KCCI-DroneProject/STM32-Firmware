@@ -37,6 +37,9 @@ add_executable(${CMAKE_PROJECT_NAME})
 # Add STM32CubeMX generated sources
 add_subdirectory(cmake/stm32cubemx)
 
+# SD_Driver는 AXI SRAM 전용 버퍼를 사용하는 KSd.c에서 제공한다.
+set_source_files_properties(FATFS/Target/sd_diskio.c PROPERTIES HEADER_FILE_ONLY TRUE)
+
 set_property(TARGET ${CMAKE_PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/STM32H743xx_FLASH.ld")
 
 # Link directories setup
