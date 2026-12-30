@@ -67,6 +67,7 @@ static bool KBoot_CopyUpdate(const uint32_t size)
     return true;
 }
 
+/* TODO: 설치한 앱이 실행 중 멈춰도 이전 앱으로 되돌리지 못한다, DFU나 SWD 없이 업데이트하기 전에 추가한다. */
 void KBoot_InstallUpdate(void)
 {
     /* 새 앱이 정상일 때만 기존 앱을 지운다. */
@@ -84,7 +85,9 @@ void KBoot_InstallUpdate(void)
     /* 복사가 잘못됐을 때 다시 시도할 수 있도록, 복사한 앱을 확인하기 전에는 새 앱을 지우지 않는다. */
     if (!KBoot_CopyUpdate(KAppImage_GetInfo(K_FLASH_STAGING_ADDRESS)->size) || !KBoot_IsAppValid())
     {
-        return;
+        /* 재부팅하면 남아 있는 새 앱을 처음부터 다시 검사하고 복사한다.
+           TODO: 횟수를 제한하지 않는다, Flash 고장으로 재부팅이 반복되면 제한을 추가한다. */
+        NVIC_SystemReset();
     }
 
     /* 첫 섹터만 지워도 검사를 통과하지 못하므로 다음 부팅 때 다시 복사하지 않는다. */
