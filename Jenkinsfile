@@ -4,20 +4,27 @@
 kdronePipeline(
     project: 'STM32-Firmware',
     timeout: 10,
-    clean: ['build'],
+    clean: ['build', 'Bootloader/build'],
+    // 부트로더는 따로 빌드하지만 결과물(KBoot)은 앱과 같은 build/<Debug|Release>에 나온다.
     debug: '''
         cmake --preset Debug
         cmake --build --preset Debug
         arm-none-eabi-objcopy -O binary build/Debug/KCCI-Drone.elf build/Debug/KCCI-Drone.bin
+        cmake -S Bootloader --preset Debug
+        cmake --build Bootloader/build/Debug
     ''',
     release: '''
         cmake --preset Release
         cmake --build --preset Release
         arm-none-eabi-objcopy -O binary build/Release/KCCI-Drone.elf build/Release/KCCI-Drone.bin
+        cmake -S Bootloader --preset Release
+        cmake --build Bootloader/build/Release
     ''',
     // 정기 빌드처럼 Debug를 빌드하지 않으면 Release만 올라간다.
     upload: 'build/Release/KCCI-Drone.elf, build/Release/KCCI-Drone.bin, build/Release/KCCI-Drone.map, ' +
-        'build/Debug/KCCI-Drone.elf, build/Debug/KCCI-Drone.bin, build/Debug/KCCI-Drone.map',
+        'build/Release/KBoot.elf, build/Release/KBoot.bin, build/Release/KBoot.map, ' +
+        'build/Debug/KCCI-Drone.elf, build/Debug/KCCI-Drone.bin, build/Debug/KCCI-Drone.map, ' +
+        'build/Debug/KBoot.elf, build/Debug/KBoot.bin, build/Debug/KBoot.map',
     // CubeMX가 만든 HAL, 미들웨어 경고는 뺀다.
     warningExcludes: ['.*/Drivers/.*', '.*/Middlewares/.*']
 )
