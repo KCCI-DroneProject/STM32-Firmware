@@ -1,4 +1,4 @@
-"""새 앱(.bin)을 USB로 보드에 보낸다. 받은 앱은 다음 부팅 때 부트로더가 설치한다.
+"""새 앱(.bin)을 USB로 보드에 보내고, 재시작해 설치된 버전까지 확인한다.
 
 사용법: python update_app.py <포트> <앱.bin>   예: python scripts/update_app.py COM5 build/Release/KCCI-Drone.bin
 pyserial이 필요하다. (pip install pyserial) 터미널 프로그램이 포트를 열고 있으면 먼저 닫는다.
@@ -10,6 +10,7 @@ import time
 import zlib
 
 import serial
+from serial.tools import list_ports
 
 # K-Drone/System/KAppInfo.h, K-Drone/Drivers/Inc/KFlash.h와 같아야 한다.
 APP_ADDRESS = 0x08040000
@@ -23,6 +24,10 @@ COMMAND_LINE_SIZE = 64
 # 섹터 하나를 지우는 데 약 1초, 최대 크기는 섹터 6개다.
 READY_TIMEOUT_S = 20
 REPLY_TIMEOUT_S = 5
+# 부트로더가 최대 크기의 앱을 설치하는 데 약 15초가 걸린다.
+INSTALL_TIMEOUT_S = 40
+VERSION_RETRY_S = 1
+VERSION_PREFIX = "STM32 Firmware v"
 
 
 class UpdateError(Exception):
@@ -55,8 +60,11 @@ def read_reply(port, expected, timeout):
             continue
         text = line.decode("utf-8", "replace").strip()
         line = b""
-        if text.startswith(("usage:", "commands:")):
-            raise UpdateError("this app does not support the update command")
+        # "update start <"는 install이 없는 앱이 보여주는 명령 목록이다.
+        if text.startswith(("usage:", "commands:", "update start <")):
+            raise UpdateError(
+                "this app does not support the command. If the new app was received, unplug and replug the board"
+            )
         if not text.startswith("update: "):
             continue
         kind, _, value = text.removeprefix("update: ").partition(" ")
@@ -66,10 +74,14 @@ def read_reply(port, expected, timeout):
     raise UpdateError(f"no '{expected}' reply for {timeout} seconds")
 
 
-def send_image(port, image):
+def send_command(port, command):
     # 터미널에 입력하다 만 글자가 있으면 지운다. 줄바꿈을 보내면 그 글자가 명령으로 실행될 수 있다.
     port.write(b"\b" * COMMAND_LINE_SIZE)
-    port.write(b"update start %d\r" % len(image))
+    port.write(command.encode("ascii") + b"\r")
+
+
+def send_image(port, image):
+    send_command(port, f"update start {len(image)}")
     print("erasing...")
     chunk_size = int(read_reply(port, "ready", READY_TIMEOUT_S))
 
@@ -87,6 +99,39 @@ def send_image(port, image):
     return read_reply(port, "done", REPLY_TIMEOUT_S)
 
 
+def wait_for_port(port_name, is_present, deadline):
+    while time.monotonic() < deadline:
+        names = [info.device.upper() for info in list_ports.comports()]
+        if (port_name.upper() in names) == is_present:
+            return
+        time.sleep(0.05)
+    raise UpdateError(f"{port_name} did not {'come back' if is_present else 'restart'}")
+
+
+def read_version(port_name, deadline):
+    """재시작한 앱에 sys version을 보내 버전을 돌려준다. 앱이 준비될 때까지 다시 시도한다."""
+    error = "no reply"
+    while time.monotonic() < deadline:
+        try:
+            with serial.Serial(port_name, timeout=0.1, write_timeout=VERSION_RETRY_S) as port:
+                send_command(port, "sys version")
+                retry_at = time.monotonic() + VERSION_RETRY_S
+                line = b""
+                while time.monotonic() < retry_at:
+                    line += port.readline()
+                    if not line.endswith(b"\n"):
+                        continue
+                    _, found, version = line.decode("utf-8", "replace").partition(VERSION_PREFIX)
+                    if found:
+                        return version.strip()
+                    line = b""
+        except OSError as open_error:
+            # 포트가 다시 나타난 직후에는 잠깐 열리지 않을 수 있다.
+            error = open_error
+            time.sleep(0.2)
+    raise UpdateError(f"cannot read version after restart: {error}")
+
+
 def main():
     if len(sys.argv) != 3:
         sys.exit("usage: python update_app.py <port> <app.bin>")
@@ -100,10 +145,22 @@ def main():
         start = time.monotonic()
         with serial.Serial(port_name, timeout=0.1, write_timeout=REPLY_TIMEOUT_S) as port:
             version = send_image(port, image)
+            print(f"received version {version} in {time.monotonic() - start:.1f} s")
+            send_command(port, "update install")
+            read_reply(port, "installing", REPLY_TIMEOUT_S)
+
+        print("installing... do not unplug the board")
+        deadline = time.monotonic() + INSTALL_TIMEOUT_S
+        # 재시작하기 전에 포트를 다시 열면 이전 앱의 버전을 읽게 된다.
+        wait_for_port(port_name, False, time.monotonic() + REPLY_TIMEOUT_S)
+        wait_for_port(port_name, True, deadline)
+        running = read_version(port_name, deadline)
+        if running != version:
+            raise UpdateError(f"board is running version {running}, expected {version}")
     # SerialException은 OSError의 한 종류다.
     except (OSError, UpdateError) as error:
         sys.exit(f"\nupdate failed: {error}")
-    print(f"done: version {version} received in {time.monotonic() - start:.1f} s. Restart the board to install it.")
+    print(f"done: version {running} is running ({time.monotonic() - start:.1f} s)")
 
 
 if __name__ == "__main__":

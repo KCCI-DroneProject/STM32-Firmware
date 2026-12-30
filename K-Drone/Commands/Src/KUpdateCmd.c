@@ -1,7 +1,10 @@
 #include "KCmd.h"
 
+#include "KApp.h"
 #include "KAppImage.h"
+#include "KDefine.h"
 #include "KFlash.h"
+#include "KLogger.h"
 #include "KUpdate.h"
 #include "KUsb.h"
 #include "cmsis_os2.h"
@@ -59,7 +62,7 @@ static bool KUpdateCmd_ReceiveApp(const uint32_t size)
     return true;
 }
 
-K_COMMAND_GROUP(update, "receive new app over USB")
+K_COMMAND_GROUP(update, "receive and install new app")
 
 /* 응답 형식은 scripts/update_app.py와 같아야 한다. 끝날 때까지 이 함수가 USB를 직접 읽으므로
    받은 데이터가 명령으로 처리되지 않는다. 그동안 다른 명령도 받을 수 없다. */
@@ -99,5 +102,28 @@ K_RELEASE_COMMAND(update, start, "<size>", "receive .bin, used by scripts/update
     }
     KCmd_Printf("update: done %.*s\r\n", (int)K_APP_INFO_VERSION_SIZE,
                 KAppImage_GetInfo(K_FLASH_STAGING_ADDRESS)->version);
+    return true;
+}
+
+/* 받기와 재시작을 나눠, 미리 받아 두고 원하는 때에 설치할 수 있게 한다. 설치는 재시작한 뒤 부트로더가 한다. */
+K_RELEASE_COMMAND(update, install, "", "reboot and install received app")
+{
+    if (!KUpdate_IsAllowed())
+    {
+        KCmd_Printf("update: fail (motor in use)\r\n");
+        return true;
+    }
+    if (!KAppImage_IsValid(K_FLASH_STAGING_ADDRESS))
+    {
+        KCmd_Printf("update: fail (no new app)\r\n");
+        return true;
+    }
+
+    KCmd_Printf("update: installing %.*s\r\n", (int)K_APP_INFO_VERSION_SIZE,
+                KAppImage_GetInfo(K_FLASH_STAGING_ADDRESS)->version);
+    KApp_DeInit();
+    KLogger_Update();
+    osDelay(K_SYS_DFU_DELAY_MS);
+    NVIC_SystemReset();
     return true;
 }
