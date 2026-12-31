@@ -13,8 +13,8 @@ string(REGEX REPLACE " -Wl,-Map=[^ ]*" "" CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LI
 
 set(FIRMWARE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/..")
 set(LINKER_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/Linker/KBoot_FLASH.ld")
-# Jenkins가 앱과 같은 곳에서 가져가도록 결과물(.elf, .bin, .map)은 저장소 루트의 build/<Debug|Release>에 둔다.
-get_filename_component(OUTPUT_DIR "${FIRMWARE_DIR}/build/${CMAKE_BUILD_TYPE}" ABSOLUTE)
+# 결과물(.elf, .bin, .map)은 앱과 섞이지 않게 저장소 루트의 build/<Debug|Release>/bootloader에 둔다.
+get_filename_component(OUTPUT_DIR "${FIRMWARE_DIR}/build/${CMAKE_BUILD_TYPE}/bootloader" ABSOLUTE)
 file(MAKE_DIRECTORY "${OUTPUT_DIR}")
 
 # K-Drone, Core, 스타트업 소스는 앱과 함께 쓴다.

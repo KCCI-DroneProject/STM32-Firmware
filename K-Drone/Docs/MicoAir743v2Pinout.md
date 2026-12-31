@@ -23,7 +23,7 @@
 | 설명 | 같은 폴더 `README.md` | UART 기본 용도, PWM 그룹, 배터리 측정 |
 
 - 온라인: https://github.com/ArduPilot/ardupilot/tree/master/libraries/AP_HAL_ChibiOS/hwdef/MicoAir743v2
-- 아래 표의 "MCU 핀"은 `hwdef.dat` 기준이다. 우리 `KCCI-Drone.ioc`도 같은 핀으로 설정되어 있다.
+- 아래 표의 "MCU 핀"은 `hwdef.dat` 기준이다. 우리 `KCCI-Drone.ioc`에서 실제로 쓰는 핀은 [핀 사용 계획](#핀-사용-계획-2026-12-31)에 정리했다.
 
 ## 보드 요약
 | 항목 | 내용 |
@@ -34,6 +34,57 @@
 | 센서 | BMI088, BMI270 (IMU), SPL06 (기압계), QMC5883L (나침반) |
 | 기타 | AT7456E (아날로그 OSD), microSD, Bluetooth (UART8 내부 연결), USB-C |
 | 버튼 | BOOT: 누른 채 USB를 꽂으면 DFU 모드. Bluetooth 전원 제어 겸용 |
+
+---
+
+## 핀 사용 계획 (2026-12-31)
+`KCCI-Drone.ioc` 설정과 같다. 라벨은 CubeMX의 User Label이고, TX/RX는 FC 기준이다. (`ESP32_TX`는 ESP32의 RX에 연결)
+
+### 사용 중
+| 기능 | 주변장치 | MCU 핀 (라벨) |
+| --- | --- | --- |
+| 모터 M1~M4 | TIM1 + DMA1 Stream 0 | PE14 (`MOTOR1`), PE13 (`MOTOR2`), PE11 (`MOTOR3`), PE9 (`MOTOR4`) |
+| IMU BMI270 | SPI3 | PB3, PB4, PD6, PA15 (CS), PB7 (DRDY) |
+| IMU BMI088 | SPI2 | PD3, PC2, PC3, PD4·PD5 (CS), PC14·PC15 (DRDY) |
+| 배터리 전압·전류 | ADC1 | PC0 (`BATT_VOLT`), PC1 (`BATT_CURR`) |
+| SD 카드 | SDMMC1 | PC8~PC12, PD2 |
+| USB (터미널, 업데이트) | USB_OTG_FS | PA11, PA12 |
+| LED 빨강 / 초록 / 파랑 | GPIO | PE3 / PE2 / PE4 |
+| UART 시험 (`uart5` 명령) | UART5 | PB6 (`DEBUG_TX`), PB5 (`DEBUG_RX`) |
+| 디버그, 크리스털 | SWD, HSE | PA13·PA14, PH0·PH1 |
+
+### 연결 예정
+CubeMX 설정만 되어 있고, 사용하는 코드는 아직 없다.
+
+| 기능 | 주변장치 | MCU 핀 (라벨) | 메모 |
+| --- | --- | --- | --- |
+| ESP32 | USART6 + DMA1 Stream 1 (RX), 2 (TX) | PC6 (`ESP32_TX`), PC7 (`ESP32_RX`) | 921600bps. ESP32도 같은 속도로 맞춘다 |
+| 라이다 (STL-06N) | USART1 | PA9 (`LIDAR_TX`), PA10 (`LIDAR_RX`) | 115200은 임시값이다. 통신 규격, 전원, 핀 순서를 확인한 뒤 정한다 |
+| ToF 2개 (VL53L8CX) | I2C1 | PB8 (`TOF_SCL`), PB9 (`TOF_SDA`) | 두 센서가 한 버스를 함께 쓴다 |
+| ToF 1개의 LPn | GPIO (Open Drain, 초기값 High) | PD14 (`ToF LPn`) | LED Strip 커넥터의 LED 핀 |
+| GPS | USART3 | PD8 (`GPS_TX`), PD9 (`GPS_RX`) | 보드에는 커넥터만 있고 GPS 모듈은 따로 연결한다 |
+| 기압계, 나침반 | I2C2 | PB10 (`BARO_SCL`), PB11 (`BARO_SDA`) | 보드에 내장 |
+
+- 두 ToF는 처음 주소가 `0x29`로 같다. `ToF LPn`을 Low로 내려 한 센서의 통신을 끄고, 다른 센서의 주소를 바꾼 뒤 다시 High로 올린다. 주소를 바꾸는 센서의 LPn은 항상 High여야 한다.
+
+### 자리만 남긴 핀
+| 기능 | MCU 핀 | 이유 |
+| --- | --- | --- |
+| 블루투스 (UART8) | PE1 (`BT_TX`), PE0 (`BT_RX`) | 보드 안에서 블루투스 모듈에 연결되어 다른 용도로 쓸 수 없다 |
+| ESC 텔레메트리 (UART7 RX) | PE7 (`ESC_TELEM_RX`) | 모터 회전수, ESC 온도 등을 받을 때 쓴다 |
+| 부저 | PD15 (`Buzzer`) | 외부 부저용. `gpio` 명령이 쓴다 |
+| OSD CS | PB12 (`OSD CS`) | High로 유지해 쓰지 않는 OSD 칩이 선택되지 않게 한다. `gpio` 명령이 쓴다 |
+
+### 해제한 핀
+다시 쓰려면 CubeMX에서 주변장치를 켠다.
+
+| 기능 | MCU 핀 |
+| --- | --- |
+| M5~M10 (TIM3, TIM4, TIM15) | PB1, PB0, PD12, PD13, PE5, PE6 |
+| OSD (SPI1) | PA5, PA6, PA7 |
+| DJI, 아날로그 VTX (USART2) | PA2, PA3 |
+| UART4 커넥터 | PA0, PA1 (외부 커넥터가 있어 장치를 추가할 때 먼저 쓴다) |
+| UART7 TX | PE8 (커넥터에 나와 있지 않다) |
 
 ---
 
@@ -92,7 +143,7 @@
 
 - 4-in-1 ESC는 보통 이 커넥터 하나로 연결한다. ESC 쪽 케이블의 핀 순서가 같은지 반드시 대조한다.
 - 같은 타이머의 출력은 주기(프로토콜)가 같아야 한다. 그룹: M1~4 (TIM1), M5~6 (TIM3), M7·M8·LED (TIM4), M9~10 (TIM15)
-- `.ioc` 현재 설정: TIM4는 Prescaler 199, Period 2499 → 400Hz (타이머 클럭 200MHz)
+- `.ioc`에서는 TIM1만 켜져 있다.
 
 ### UART 커넥터 (UART1, UART4, UART5, UART6)
 UART4, UART5는 윗면 왼쪽(위에서 아래로), UART1, UART6는 윗면 아래쪽(왼쪽에서 오른쪽으로). 네 커넥터의 핀 순서는 같다.
@@ -109,7 +160,7 @@ UART4, UART5는 윗면 왼쪽(위에서 아래로), UART1, UART6는 윗면 아�
 | UART1 | MAVLink2 | |
 | UART4 | MAVLink2 | |
 | UART5 | 사용자 | |
-| UART6 | RC 입력 (SBUS/CRSF) | 실크 표기는 SBUS/CRSF. ESP32 연결 후보 (`PendingItems.md` 2번) |
+| UART6 | RC 입력 (SBUS/CRSF) | 실크 표기는 SBUS/CRSF. ESP32를 연결한다 (`PendingItems.md` 2번) |
 
 - 상대 장치와는 TX↔RX를 엇갈려 연결한다. (FC TX → 장치 RX, FC RX → 장치 TX)
 
@@ -145,7 +196,7 @@ UART4, UART5는 윗면 왼쪽(위에서 아래로), UART1, UART6는 윗면 아�
 | --- | --- | --- | --- |
 | 1 | GND | - | |
 | 2 | 5V | - | |
-| 3 | LED | PD14 | TIM4_CH3 (WS2812 등 LED 스트립, ArduPilot PWM11) |
+| 3 | LED | PD14 | TIM4_CH3 (WS2812 등 LED 스트립, ArduPilot PWM11). 우리는 ToF LPn 출력으로 쓴다 |
 | 4 | Buzz- | PD15 | GPIO 출력. 외부 부저를 5V와 Buzz- 사이에 연결 (High = 부저 켜짐) |
 
 - 보드에 부저가 없다. 외부 부저를 달아야 소리가 난다. (`gpio set buzzer`로 확인)
