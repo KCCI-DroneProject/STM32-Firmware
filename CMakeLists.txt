@@ -80,7 +80,7 @@ file(GLOB KDRONE_SOURCES CONFIGURE_DEPENDS
 set(KDRONE_INCLUDE_DIRS
     K-Drone/App/Inc
     K-Drone/Drivers/Inc
-    K-Drone/System
+    K-Drone/Common
     K-Drone/Flight/Inc
     K-Drone/Tasks/Inc
     K-Drone/Utils/Inc

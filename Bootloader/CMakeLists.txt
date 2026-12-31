@@ -30,7 +30,7 @@ add_executable(KBoot
 
 target_include_directories(KBoot PRIVATE
     ${FIRMWARE_DIR}/K-Drone/Drivers/Inc
-    ${FIRMWARE_DIR}/K-Drone/System
+    ${FIRMWARE_DIR}/K-Drone/Common
     ${FIRMWARE_DIR}/K-Drone/Utils/Inc
 )
 target_include_directories(KBoot SYSTEM PRIVATE
