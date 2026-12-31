@@ -4,7 +4,7 @@
 
 | 항목 | 상태 | 먼저 해야 하는 시점 |
 | --- | --- | --- |
-| [1. DTCM과 DMA 버퍼 배치 (링커 수정)](#1-dtcm과-dma-버퍼-배치-링커-수정) | 보류 | SD 카드나 DMA를 실제로 쓰기 전 |
+| [1. DTCM과 DMA 버퍼 배치 (링커 수정)](#1-dtcm과-dma-버퍼-배치-링커-수정) | 모터·SD 버퍼 적용, 새 버퍼는 추가 필요 | USART6 등 DMA를 쓰는 기능을 추가할 때 |
 | [2. ESP32 연결 UART (수동 조종 입력)](#2-esp32-연결-uart-수동-조종-입력) | 보류 | ESP32 펌웨어와 통신 형식을 정할 때 |
 | [3. IMU 센서 (BMI088, BMI270)](#3-imu-센서-bmi088-bmi270) | 읽는 방식(FIFO), 노이즈 재측정 보류 | 배터리 전원으로 시험할 때 |
 | [4. 자세 제어기 적분 (I항)](#4-자세-제어기-적분-i항) | 제자리 비행 스로틀 임시값 | 테더 시험 |
@@ -17,9 +17,19 @@
 ## 1. DTCM과 DMA 버퍼 배치 (링커 수정)
 
 ### 문제 요약
-- CubeMX가 생성한 `STM32H743xx_FLASH.ld`는 `.data`, `.bss`, 힙과 스택을 모두 **DTCMRAM**(`0x20000000`, 128KB)에 둔다.
+- 일반 전역 변수(`.data`, `.bss`), FreeRTOS 힙(`ucHeap`), 스택은 모두 **DTCMRAM**(`0x20000000`, 128KB)에 놓인다.
 - STM32H743의 DMA1/DMA2, SDMMC IDMA, BDMA는 **DTCM에 접근할 수 없다**. DTCM은 CPU 전용 통로로만 연결된다.
-- 따라서 지금 구조에서는 전역 변수, 지역 변수, FreeRTOS 힙(`ucHeap`) 어디에 버퍼를 두어도 DMA로 주고받을 수 없다. 대개 명확한 오류 없이 데이터가 오지 않거나 버스 오류가 난다.
+- 그래서 DMA 버퍼를 일반 변수로 만들면 대개 명확한 오류 없이 데이터가 오지 않거나 버스 오류가 난다. DMA 버퍼는 아래처럼 전용 섹션에 둔다.
+
+### 현재 적용된 방법
+CubeMX가 다시 만드는 `STM32H743xx_FLASH.ld` 대신 직접 관리하는 `KDrone_FLASH.ld`를 쓴다. 루트 `CMakeLists.txt`에서 링커 파일 경로를 바꾼다. 일반 변수는 CPU 접근이 빠른 DTCM에 그대로 두고, DMA 버퍼만 옮겼다.
+
+| 섹션 | 위치 | 쓰는 곳 |
+| --- | --- | --- |
+| `.motor_dma` | `0x30000000` (D2 SRAM1) | `KDShot.c`의 모터 출력 버퍼 (DMA1 Stream 0) |
+| `.sd_dma` | `0x24000000` (AXI SRAM) | `KSd.c`의 SD 버퍼 (SDMMC1 IDMA) |
+
+SD 카드는 `KSd.c`가 `.sd_dma` 버퍼를 거쳐 읽고 쓴다. 그래서 `FATFS`, `FIL` 객체와 파일 버퍼는 DTCM에 있어도 된다.
 
 ### 메모리 구성 (STM32H743)
 | 영역 | 주소 | 크기 | 접근 가능한 마스터 |
@@ -30,49 +40,24 @@
 | RAM_D2 (SRAM1~3) | `0x30000000` | 288KB | CPU, DMA1/2 |
 | RAM_D3 (SRAM4) | `0x38000000` | 64KB | CPU, BDMA |
 
-### 영향을 받는 기능
-| 기능 | 영향 |
-| --- | --- |
-| SDMMC1 + FATFS | IDMA를 항상 쓴다. `FATFS`, `FIL` 객체와 파일 버퍼가 DTCM에 있으면 `f_mount()`, `f_write()`가 실패한다. **SD 카드를 쓰기 전에 반드시 해결해야 한다** |
-| UART / SPI / ADC DMA | DMA 버퍼가 DTCM에 있으면 동작하지 않는다. 현재는 DMA 없이 인터럽트(UART)와 Injected 폴링(ADC)으로 시작한다 |
-| USB OTG_FS | FS 코어는 DMA를 쓰지 않아 영향이 없다 |
+### 새 DMA 버퍼를 추가하는 방법
+USART6(ESP32)를 구현할 때 필요하다. 라이다(USART1)나 배터리 ADC를 DMA로 바꿀 때도 같다.
 
-### 링커 파일을 직접 고치면 안 되는 이유
-CubeMX에서 Generate할 때마다 아래 파일이 다시 만들어진다. (2026-12-09 Generate 시각으로 확인)
+1. `KDrone_FLASH.ld`에 `.sd_dma`와 같은 형태로 섹션을 추가하고 `>RAM`에 둔다.
+2. 버퍼에 `__attribute__((section(".섹션이름"), aligned(32)))`를 붙인다.
+3. `NOLOAD` 섹션은 시작 코드가 0으로 초기화하지 않으므로, 필요하면 직접 초기화한다.
+4. 빌드 후 `.map` 파일에서 버퍼 주소를 확인한다.
 
-| 파일 | Generate 시 |
-| --- | --- |
-| `STM32H743xx_FLASH.ld` | 재생성된다 |
-| `cmake/gcc-arm-none-eabi.cmake` (`-T STM32H743xx_FLASH.ld` 지정) | 재생성된다 |
-| `cmake/stm32cubemx/CMakeLists.txt` | 재생성된다 |
-| 루트 `CMakeLists.txt` | 재생성되지 않는다 |
-
-CubeMX에서도 섹션 배치를 바꿀 수 없다. Linker Settings는 힙과 스택 크기만 다룬다. ioc에 `MEMORYMAP` 구성요소(`CurAppReg`)가 있지만, CubeMX 6.18 + STM32H743에서는 System Core 목록에 설정 화면이 나타나지 않는다. (2026-12-10 확인)
-
-### 수정 계획
-1. `STM32H743xx_FLASH.ld`를 복사해 별도 파일(예: `KDrone_FLASH.ld`)을 만든다.
-2. 새 파일에서 아래 섹션의 배치를 `>DTCMRAM`에서 `>RAM`으로 바꾼다. `.data`와 `.tdata`는 `>RAM AT> FLASH`로 바꾼다.
-   - `.data`, `.tdata`, `.tbss`, `.bss`
-   - `._user_heap_stack`의 힙 부분
-3. 메인 스택(`_estack`)은 DTCM 끝에 그대로 둔다. 인터럽트 핸들러가 쓰는 스택으로, CPU만 접근한다.
-4. 루트 `CMakeLists.txt`에서 toolchain 파일이 넣은 링커 경로만 바꾼다. `-T`를 하나 더 추가하면 MEMORY 영역이 중복되어 링크 오류가 나므로 경로를 치환한다.
-   ```cmake
-   # CubeMX가 재생성하는 링커 스크립트 대신, DMA 접근을 위해 .data/.bss를 AXI SRAM에 둔 스크립트를 쓴다
-   string(REPLACE "STM32H743xx_FLASH.ld" "KDrone_FLASH.ld" CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS}")
-   ```
-5. 제어 루프에서 매우 빠른 접근이 필요한 변수가 생기면 그때 `.dtcm` 섹션을 추가하고 `__attribute__((section(".dtcm")))`로 따로 둔다.
-
-### 수정 후 주의할 점
-- CubeMX의 Project Manager → Linker Settings에서 힙이나 스택 크기를 바꾸면 새 파일에는 반영되지 않는다. `KDrone_FLASH.ld`의 `_Min_Heap_Size`, `_Min_Stack_Size`를 직접 맞춘다. (현재 0x200 / 0x400)
-- FreeRTOS 힙(`configTOTAL_HEAP_SIZE` = 15360)은 `.bss`의 `ucHeap`이므로 수정 후 AXI SRAM으로 함께 옮겨진다. 태스크 스택도 DMA 접근이 가능해진다.
+### 주의할 점
+- `STM32H743xx_FLASH.ld`는 CubeMX에서 Generate할 때마다 다시 만들어지고 빌드에도 쓰이지 않는다. 섹션은 `KDrone_FLASH.ld`에만 추가한다.
+- CubeMX의 Linker Settings에서 힙이나 스택 크기를 바꿔도 `KDrone_FLASH.ld`에는 반영되지 않는다. `_Min_Heap_Size`, `_Min_Stack_Size`를 직접 맞춘다. (현재 0x200 / 0x400)
+- D2 SRAM(`0x30000000`)은 쓰기 전에 클럭을 켜야 한다. (`KDShot_Init()`의 `__HAL_RCC_D2SRAM1_CLK_ENABLE()`)
 - 지금은 DCache가 꺼져 있어 캐시 일관성 문제는 없다. DCache를 켜면 DMA 버퍼 영역을 MPU로 non-cacheable로 지정하거나 캐시 clean/invalidate를 해야 한다.
 
-### 수정 후 확인 항목
-- [ ] 빌드 후 `.map` 파일에서 `.data`, `.bss`, `ucHeap`의 주소가 `0x24xxxxxx`인지 확인한다.
-- [ ] `_estack`이 `0x20020000`(DTCM 끝)인지 확인한다.
-- [ ] 보드에서 기존 기능(로그, FreeRTOS 태스크)이 그대로 동작하는지 확인한다.
-- [ ] SD 카드에서 `f_mount()`, `f_open()`, `f_write()`가 성공하는지 확인한다.
-- [ ] CubeMX에서 Generate한 뒤에도 빌드에 `KDrone_FLASH.ld`가 쓰이는지 확인한다.
+### 확인 항목
+- [x] 빌드에 `KDrone_FLASH.ld`가 쓰이고, CubeMX Generate 뒤에도 유지되는지 확인한다.
+- [x] `.map` 파일에서 `.motor_dma`가 `0x30000000`, `.sd_dma`가 `0x24000000`인지 확인한다. (2026-12-31, Debug·Release)
+- [ ] 현재 main을 보드에 구워 모터 출력(프롭 제거)과 SD 카드의 마운트, 쓰기, 읽기를 확인한다.
 
 ---
 
@@ -84,6 +69,7 @@ CubeMX에서도 섹션 배치를 바꿀 수 없다. Linker Settings는 힙과 �
   지상(Pi5 / Jetson UI) ──무선──> ESP32 ──UART──> STM32(FC)
   ```
 - ESP32는 **USART6 (PC6 TX / PC7 RX)**에 연결한다. CLI는 UART 대신 USB(C타입)를 사용한다.
+- 라이다와 ToF 데이터도 이 선으로 ESP32에 보낸다. 그래서 속도를 **921600bps**로 올리고 **DMA**로 주고받는다. 이유는 Confluence R&D의 [USART6에 DMA와 921600bps를 선택한 이유](https://kcci-drone.atlassian.net/wiki/spaces/DRONE/pages/31850501)에 정리했다.
 - ESP32가 RC 수신기 자리를 대신하므로 CRSF, SBUS 같은 RC 전용 프로토콜을 따를 필요는 없다.
 
 ### 정해야 할 것
@@ -99,23 +85,29 @@ CubeMX에서도 섹션 배치를 바꿀 수 없다. Linker Settings는 힙과 �
 - **ESP32 동작**: 지상과의 무선 링크가 끊기면 마지막 값을 반복해서 보내지 말고 **전송을 멈춘다**. 그래야 FC가 링크 끊김을 알 수 있다.
 - **조종 입력 우선 처리**: 텔레메트리와 같은 포트를 쓰더라도 조종 프레임 처리가 밀리지 않게 한다.
 
-### 권장 UART 설정 (CubeMX)
-현재 ioc에는 USART6가 Asynchronous 모드로만 켜져 있고 나머지는 기본값이다.
+### UART 설정 (CubeMX)
+`.ioc`에 적용했다. (2026-12-31) 송수신 코드는 아직 없다.
 
 | 항목 | 값 |
 | --- | --- |
 | Mode | Asynchronous, Hardware Flow Control Disable |
-| Baud Rate | 115200 (조종 50~100Hz와 기본 텔레메트리에 충분) |
+| Baud Rate | 921600 (ESP32도 같은 값으로 맞춘다) |
 | Word Length / Parity / Stop | 8 Bits / None / 1 |
 | Data Direction | Receive and Transmit |
 | Advanced: 모든 Inversion | Disable |
 | Advanced: Overrun | Disable (오버런 때 HAL이 수신을 멈추지 않게 한다) |
 | GPIO | RX Pull-up, TX No pull, Speed Low |
-| NVIC | global interrupt 켬, 우선순위 5 (FreeRTOS API 호출 가능 범위) |
+| DMA RX | DMA1 Stream 1, Circular, Byte, 우선순위 Low |
+| DMA TX | DMA1 Stream 2, Normal, Byte, 우선순위 Low (모터 출력인 Stream 0은 High) |
+| NVIC | USART6와 DMA1 Stream 1·2 인터럽트 켬, 우선순위 5 (FreeRTOS API 호출 가능 범위) |
 
-- 수신은 `HAL_UARTEx_ReceiveToIdle_IT()`로 받고, IDLE을 프레임 경계로 쓴다.
-- `HAL_UART_ErrorCallback()`에서 수신을 다시 시작한다.
-- 보레이트를 460800 이상으로 올리려면 DMA 수신으로 바꾸는 것이 좋다. 인터럽트 방식은 바이트마다 인터럽트가 걸린다. DMA를 쓰려면 [1. DTCM과 DMA 버퍼 배치](#1-dtcm과-dma-버퍼-배치-링커-수정)를 먼저 해결해야 한다.
+### 구현할 때 주의할 점
+- **DMA 버퍼 위치**: 일반 전역 변수는 DTCM에 놓여 DMA가 접근할 수 없다. `KDrone_FLASH.ld`에 `.sd_dma`처럼 AXI SRAM(`>RAM`)에 놓이는 섹션을 추가하고 송수신 버퍼를 그곳에 둔다.
+- **수신**: `HAL_UARTEx_ReceiveToIdle_DMA()`로 한 번 시작하면 계속 받는다. `HAL_UARTEx_RxEventCallback()`은 버퍼가 절반 찼을 때, 끝까지 찼을 때, IDLE일 때 불린다. 지난번에 처리한 위치부터 새로 들어온 만큼만 읽는다.
+- **프레임 경계**: IDLE만 믿지 않는다. 프레임이 나뉘거나 여러 개가 붙어서 올 수 있으므로 헤더, 길이, CRC로 찾는다.
+- **송신**: `HAL_UART_Transmit_DMA()`를 쓴다. 전송이 끝나기 전에는 버퍼를 고치지 않는다.
+- **오류 복구**: DMA 수신 중 노이즈나 프레임 오류가 나면 HAL이 수신을 멈춘다. `HAL_UART_ErrorCallback()`에서 다시 시작한다.
+- **콜백 겹침**: `HAL_UART_ErrorCallback()`과 `HAL_UART_RxCpltCallback()`은 이미 `KUart5Cmd.c`에 있다. 새로 만들면 중복 정의로 링크 오류가 나므로, 한 곳에서 `huart`를 보고 UART5와 USART6로 나눈다.
 
 ### 배선
 | ESP32 | STM32 보드 |
@@ -129,8 +121,11 @@ CubeMX에서도 섹션 배치를 바꿀 수 없다. Linker Settings는 힙과 �
 
 ### 확인 항목
 - [ ] 통신 형식을 정하고 이 문서를 갱신한다.
-- [ ] CubeMX에서 위 권장 설정을 적용한다.
-- [ ] ESP32 → STM32 루프백 또는 실제 프레임 수신을 확인한다.
+- [x] CubeMX에서 위 설정을 적용한다.
+- [ ] ESP32 UART를 921600bps, 8N1로 맞춘다.
+- [ ] 빌드 후 `.map` 파일에서 송수신 버퍼 주소가 `0x24xxxxxx`인지 확인한다.
+- [ ] ESP32 ↔ STM32 양방향으로 실제 프레임을 주고받는지 확인한다.
+- [ ] 연속 송수신 중 CRC 오류와 빠진 프레임 수를 확인한다. 모터가 도는 동안에도 확인하고, 이 결과로 속도를 확정한다.
 - [ ] ESP32 전원을 끊거나 무선 링크를 끊었을 때 FC가 타임아웃 안에 페일세이프로 들어가는지 확인한다.
 
 ---
