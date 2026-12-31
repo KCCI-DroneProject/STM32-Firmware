@@ -1,7 +1,7 @@
 #include "KCmd.h"
 
 #include "KDefine.h"
-#include "KSd.h"
+#include "KSdcard.h"
 #include "fatfs.h"
 
 static bool KSdCmd_Check(const char *operation, const FRESULT result)

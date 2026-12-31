@@ -1,4 +1,4 @@
-#include "KSd.h"
+#include "KSdcard.h"
 
 #include "FreeRTOS.h"
 #include "KDefine.h"
@@ -280,7 +280,7 @@ FRESULT KSd_Mount(void)
     {
         return FR_NOT_READY;
     }
-    if (SDFatFS.fs_type != 0U)
+    if (SDFatFS.fs_type != 0U) // fat12, 16, 32 중 자동인식해서 연결
     {
         return FR_OK;
     }
