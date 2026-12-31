@@ -4,7 +4,7 @@
 #include "KApp.h"
 #include "KDefine.h"
 #include "KLogger.h"
-#include "KSd.h"
+#include "KSdcard.h"
 #include "KUsb.h"
 #include "task.h"
 
