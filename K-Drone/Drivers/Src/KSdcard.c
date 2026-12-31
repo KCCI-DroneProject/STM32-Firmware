@@ -104,6 +104,7 @@ static void KSd_Fail(void)
     active = false;
     faulted = true;
     __HAL_RCC_SDMMC1_FORCE_RESET();
+    // NVIC의 대기 중인 인터럽트를 지우기 전에 RCC의 SDMMC1 리셋 비트 쓰기를 완료한다.
     __DSB();
     HAL_NVIC_ClearPendingIRQ(SDMMC1_IRQn);
     xQueueReset(completionQueue);
@@ -129,6 +130,7 @@ static bool KSd_RunDma(const KSdEvent direction, const DWORD sector, const UINT 
 {
     eventOverflow = false;
     active = true;
+    // DMA가 sdBuffer에 접근하거나 완료 인터럽트가 발생하기 전에 버퍼 준비와 상태 플래그 기록을 마친다.
     __DSB();
     const uint8_t result = direction == K_SD_READ ? BSP_SD_ReadBlocks_DMA((uint32_t *)sdBuffer, sector, blocks)
                                                  : BSP_SD_WriteBlocks_DMA((uint32_t *)sdBuffer, sector, blocks);
@@ -198,6 +200,7 @@ static DRESULT KSd_Transfer(const BYTE lun, BYTE *destination, const BYTE *sourc
 
         if (direction == K_SD_READ)
         {
+            // CPU가 캐시를 무효화하거나 sdBuffer를 읽기 전에 DMA 완료 확인을 위한 레지스터 읽기를 마친다.
             __DSB();
             if (cacheEnabled)
             {
